@@ -70,7 +70,7 @@ public class AuroraView extends View {
             pX[i] = random.nextFloat();
             pY[i] = random.nextFloat();
             float depth = random.nextFloat(); // 0 = far/small/slow, 1 = near/large/fast
-            pSpeed[i] = density * (3f + depth * 15f);
+            pSpeed[i] = density * (8f + depth * 30f);
             pSize[i] = density * (0.5f + depth * 2.1f);
             pPhase[i] = random.nextFloat() * (float) (Math.PI * 2);
         }
@@ -194,15 +194,15 @@ public class AuroraView extends View {
 
         if (!particlesEnabled) {
             if (running && Math.abs(parallaxTarget - parallaxCurrent) > 0.5f) {
-                postInvalidateDelayed(33);
+                postInvalidateDelayed(16);
             }
             return;
         }
         long now = System.nanoTime();
         float dt = (now - lastFrameNs) / 1_000_000_000f;
         lastFrameNs = now;
-        if (dt > 0.05f) {
-            dt = 0.05f;
+        if (dt > 0.12f) {
+            dt = 0.12f; // don't slow-motion the drift when frames are late
         }
         boolean animate = animationsOn();
         double t = now / 1_000_000_000.0;
@@ -216,7 +216,7 @@ public class AuroraView extends View {
         for (int i = 0; i < PARTICLE_COUNT; i++) {
             if (animate) {
                 pY[i] -= (pSpeed[i] * dt * boost) / h;
-                pX[i] += (float) (Math.sin(t * 0.35 + pPhase[i]) * 0.10 * dt * boost * density) / w;
+                pX[i] += (float) (Math.sin(t * 0.35 + pPhase[i]) * 0.22 * dt * boost * density) / w;
                 if (pY[i] < -0.02f) {
                     pY[i] = 1.02f;
                     pX[i] = random.nextFloat();
@@ -234,7 +234,7 @@ public class AuroraView extends View {
         canvas.restore();
         if (running && animate
                 && (particlesEnabled || Math.abs(parallaxTarget - parallaxCurrent) > 0.5f)) {
-            postInvalidateDelayed(33); // ~30 fps is plenty for drifting motes
+            postInvalidateDelayed(16); // vsync-paced drift
         }
     }
 

@@ -1377,7 +1377,7 @@ public class MainActivity extends Activity {
                             playTick();
                         }
                         v.animate().scaleX(hasFocus ? 1.03f : 1f)
-                                .scaleY(hasFocus ? 1.03f : 1f).setDuration(180)
+                                .scaleY(hasFocus ? 1.03f : 1f).setDuration(animMs(180))
                                 .setInterpolator(new OvershootInterpolator(1.2f)).start();
                     }
                 });

@@ -1,21 +1,21 @@
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-# Install the self-built FamilyHub launcher + FireStick Fixer (Home redirect).
-Show-Heading 'Install FamilyHub launcher'
+# Install the self-built Xfire launcher + FireStick Fixer (Home redirect).
+Show-Heading 'Install Xfire launcher'
 
-$apk = Join-Path $script:Root 'custom-launcher\out\familyhub.apk'
+$apk = Join-Path $script:Root 'custom-launcher\out\xfire.apk'
 if (-not (Test-Path -LiteralPath $apk)) {
     throw "Built APK not found at $apk - run custom-launcher\build.ps1 first (after scripts\setup-toolchain.ps1)."
 }
-$pkg = 'com.familyhub.tvhome'
+$pkg = 'com.xfire.tvhome'
 
 Assert-TvConfigured
 if (-not (Connect-Tv)) { throw "Cannot connect to $($script:Target). Run connect.ps1 and check ADB debugging + IP in tv.conf.ps1." }
 
-Write-Host 'Installing FamilyHub...'
+Write-Host 'Installing Xfire...'
 $install = Invoke-Adb -Command @('install', '-r', $apk)
-if ($install.Code -ne 0 -or $install.Text -notmatch 'Success') { throw "FamilyHub install failed: $($install.Text)" }
-Add-Log 'Installed FamilyHub custom launcher'
+if ($install.Code -ne 0 -or $install.Text -notmatch 'Success') { throw "Xfire install failed: $($install.Text)" }
+Add-Log 'Installed Xfire custom launcher'
 Invoke-Adb -Command @('shell', 'pm', 'grant', $pkg, 'android.permission.READ_EXTERNAL_STORAGE') -Quiet | Out-Null
 Write-Host 'Granted photo-folder read access.' -ForegroundColor Green
 
@@ -48,7 +48,7 @@ Write-Host @"
 
 On the TV, in FireStick Fixer:
   1. Turn ON  Accessibility service
-  2. Your launcher  ->  pick  FamilyHub
+  2. Your launcher  ->  pick  Xfire
   3. Turn ON  Launch on boot  (and wake, if offered)
 Then press Home. Long-press Home escapes back to Amazon home.
 

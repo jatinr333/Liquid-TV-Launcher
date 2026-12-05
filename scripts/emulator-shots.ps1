@@ -1,8 +1,8 @@
-# Boot the Android TV emulator, install FamilyHub, drive it with D-pad
+# Boot the Android TV emulator, install Xfire, drive it with D-pad
 # keyevents and capture screenshots into custom-launcher\screenshots\.
 param(
     [switch]$KeepRunning,
-    [string]$AvdName = 'familyhub_tv35'
+    [string]$AvdName = 'Xfire_tv35'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,7 +14,7 @@ $env:ANDROID_AVD_HOME = Join-Path $sdkRoot '.avd'
 $adb = Join-Path $root 'tools\platform-tools\adb.exe'
 $emulatorExe = Join-Path $sdkRoot 'emulator\emulator.exe'
 $avdmanager = Join-Path $sdkRoot 'cmdline-tools\latest\bin\avdmanager.bat'
-$apk = Join-Path $root 'custom-launcher\out\familyhub.apk'
+$apk = Join-Path $root 'custom-launcher\out\xfire.apk'
 $shots = Join-Path $root 'custom-launcher\screenshots'
 $testPhotos = Join-Path $root 'custom-launcher\test-photos'
 $image = 'system-images;android-35;google_apis;x86_64'
@@ -87,17 +87,17 @@ try {
     $install = Invoke-AdbEmu @('install', '-r', $apk)
     Write-Host "install: $install"
     if ($install -notmatch 'Success') { throw 'APK install failed.' }
-    Invoke-AdbEmu @('shell', 'pm', 'grant', 'com.familyhub.tvhome', 'android.permission.READ_EXTERNAL_STORAGE') | Out-Null
-    Invoke-AdbEmu @('shell', 'mkdir -p /sdcard/Pictures/FamilyHub') | Out-Null
+    Invoke-AdbEmu @('shell', 'pm', 'grant', 'com.xfire.tvhome', 'android.permission.READ_EXTERNAL_STORAGE') | Out-Null
+    Invoke-AdbEmu @('shell', 'mkdir -p /sdcard/Pictures/Xfire') | Out-Null
     if (Test-Path -LiteralPath $testPhotos) {
         foreach ($photo in (Get-ChildItem -LiteralPath $testPhotos -File | Where-Object { $_.Extension -in @('.jpg', '.png') })) {
-            Invoke-AdbEmu @('push', $photo.FullName, "/sdcard/Pictures/FamilyHub/$($photo.Name)") | Out-Null
+            Invoke-AdbEmu @('push', $photo.FullName, "/sdcard/Pictures/Xfire/$($photo.Name)") | Out-Null
             Write-Host "  pushed $($photo.Name)"
         }
     }
 
     # --- Drive the UI --------------------------------------------------------
-    Invoke-AdbEmu @('shell', 'am', 'start', '-n', 'com.familyhub.tvhome/.MainActivity') | Out-Null
+    Invoke-AdbEmu @('shell', 'am', 'start', '-n', 'com.xfire.tvhome/.MainActivity') | Out-Null
     Start-Sleep -Seconds 4
     Save-Shot '01-home.png'
 
@@ -134,14 +134,14 @@ try {
     $resumedLine = (($resumed -split "`n") | Where-Object { $_ -match 'mResumedActivity' } | Select-Object -First 1)
     Write-Host "Resumed: $resumedLine"
     $fatal = Invoke-AdbEmu @('logcat', '-d', '-t', '400')
-    $crashes = (($fatal -split "`n") | Where-Object { $_ -match 'FATAL EXCEPTION|AndroidRuntime.*familyhub|Process: com.familyhub' })
+    $crashes = (($fatal -split "`n") | Where-Object { $_ -match 'FATAL EXCEPTION|AndroidRuntime.*Xfire|Process: com.Xfire' })
     if ($crashes) {
         Write-Host 'CRASH LINES FOUND:' -ForegroundColor Red
         $crashes | ForEach-Object { Write-Host $_ }
     } else {
         Write-Host 'No crashes in recent logcat.' -ForegroundColor Green
     }
-    Invoke-AdbEmu @('shell', 'dumpsys', 'meminfo', 'com.familyhub.tvhome') | Select-Object -First 30 | ForEach-Object { Write-Host $_ }
+    Invoke-AdbEmu @('shell', 'dumpsys', 'meminfo', 'com.xfire.tvhome') | Select-Object -First 30 | ForEach-Object { Write-Host $_ }
 }
 finally {
     if (-not $KeepRunning) {

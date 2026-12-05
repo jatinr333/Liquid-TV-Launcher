@@ -1,4 +1,4 @@
-package com.familyhub.tvhome;
+package com.xfire.tvhome;
 
 import android.content.Context;
 import android.graphics.Bitmap;

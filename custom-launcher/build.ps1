@@ -1,4 +1,4 @@
-# Build FamilyHub APK with raw SDK tools (no Gradle).
+# Build Xfire APK with raw SDK tools (no Gradle).
 # Requires scripts\setup-toolchain.ps1 to have run once.
 $ErrorActionPreference = 'Stop'
 
@@ -10,8 +10,8 @@ $bt = Join-Path $sdkRoot 'build-tools\35.0.0'
 $androidJar = Join-Path $sdkRoot 'platforms\android-35\android.jar'
 $build = Join-Path $proj 'build'
 $out = Join-Path $proj 'out'
-$keystore = Join-Path $root 'tools\familyhub-debug.keystore'
-$apk = Join-Path $out 'familyhub.apk'
+$keystore = Join-Path $root 'tools\xfire-debug.keystore'
+$apk = Join-Path $out 'xfire.apk'
 
 foreach ($needed in @((Join-Path $jdkDir 'bin\javac.exe'), (Join-Path $bt 'aapt2.exe'), $androidJar)) {
     if (-not (Test-Path -LiteralPath $needed)) {
@@ -70,7 +70,7 @@ if (-not (Test-Path -LiteralPath $keystore)) {
     Write-Host '== generating local debug keystore' -ForegroundColor Cyan
     & (Join-Path $jdkDir 'bin\keytool.exe') -genkeypair `
         -keystore $keystore -storepass 'android' -alias 'androiddebugkey' -keypass 'android' `
-        -dname 'CN=FamilyHub Debug,O=FamilyHub,C=US' -keyalg RSA -keysize 2048 -validity 10000
+        -dname 'CN=Xfire Debug,O=Xfire,C=US' -keyalg RSA -keysize 2048 -validity 10000
     if ($LASTEXITCODE -ne 0) { throw 'keytool failed' }
 }
 

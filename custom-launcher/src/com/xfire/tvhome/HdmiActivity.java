@@ -1,4 +1,4 @@
-package com.familyhub.tvhome;
+package com.xfire.tvhome;
 
 import android.app.Activity;
 import android.content.Context;

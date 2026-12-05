@@ -14,7 +14,7 @@ $PhotoIntervalMinutes = 10
 $LauncherPackage = 'com.homestead.launcher'
 $LauncherHomeActivity = 'com.homestead.launcher/com.homestead.launcher.HomeRedirectService'
 
-# Self-built FamilyHub launcher (see custom-launcher\).
-$CustomLauncherPackage = 'com.familyhub.tvhome'
-$CustomLauncherApk = Join-Path $PSScriptRoot 'custom-launcher\out\familyhub.apk'
+# Self-built Xfire launcher (see custom-launcher\).
+$CustomLauncherPackage = 'com.xfire.tvhome'
+$CustomLauncherApk = Join-Path $PSScriptRoot 'custom-launcher\out\xfire.apk'
 $FixerPackage = 'io.github.hatim.firestickfixer'

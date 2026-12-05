@@ -115,7 +115,7 @@ Finally, on the TV press **Home**. Homestead should appear. Go to
 
 ---
 
-## Your built custom launcher: FamilyHub
+## Your built custom launcher: Xfire
 
 `custom-launcher\` contains a launcher **built for this TV** (Xiaomi FX Pro 43,
 Fire OS 8 / Android 11, 32-bit, 2 GB RAM): plain Java + Android framework only,
@@ -133,7 +133,7 @@ no Gradle, no AndroidX, no network permission, ~30 KB APK.
 - **Fire TV options** pill: HDMI input picker/player (own TvView, like
   other Fire TV launchers), Live TV, Fire TV Settings, Amazon Home and
   device info shortcuts tuned for Fire TV Edition sets.
-- Family-photo slideshow: photos in `/sdcard/Pictures/FamilyHub/` crossfade
+- Family-photo slideshow: photos in `/sdcard/Pictures/Xfire/` crossfade
   every 30 sec / 1 min / 5 min / 1 hour (Settings pill, or **Menu** on the remote).
 - Dock defaults to Netflix/YouTube/Prime Video/Disney+/Spotify/Apple TV when
   installed; hold **OK** on any app in **All Apps** to pin it, hold **OK** on a
@@ -147,19 +147,19 @@ Build and install:
 # one-time portable toolchain (~600 MB: JDK 21 + Android SDK into tools\)
 powershell -ExecutionPolicy Bypass -File .\scripts\setup-toolchain.ps1
 
-# build custom-launcher\out\familyhub.apk (aapt2 + javac + d8 + zipalign + sign)
+# build custom-launcher\out\xfire.apk (aapt2 + javac + d8 + zipalign + sign)
 powershell -ExecutionPolicy Bypass -File .\custom-launcher\build.ps1
 
-# install FamilyHub + FireStick Fixer, then pick FamilyHub as the Fixer target on the TV
+# install Xfire + FireStick Fixer, then pick Xfire as the Fixer target on the TV
 powershell -ExecutionPolicy Bypass -File .\scripts\install-custom-launcher.ps1
 
 # push photos from the photos\ folder to the TV
 powershell -ExecutionPolicy Bypass -File .\scripts\push-photos.ps1
 ```
 
-Edit the Java in `custom-launcher\src\com\familyhub\tvhome\` (`MainActivity`,
+Edit the Java in `custom-launcher\src\com\Xfire\tvhome\` (`MainActivity`,
 `AuroraView`) and re-run `build.ps1` — updates install over the old APK with the
-same local signing key (`tools\familyhub-debug.keystore`, keep it: a different
+same local signing key (`tools\xfire-debug.keystore`, keep it: a different
 key cannot update in place; back it up).
 
 > Homestead (the original scripted option) is still available via
@@ -168,7 +168,7 @@ key cannot update in place; back it up).
 ### Emulator screenshots
 
 `scripts\emulator-shots.ps1` boots an **Android TV API 30 (x86)** AVD — the
-same Android version/bitness as the FX Pro — installs FamilyHub with three
+same Android version/bitness as the FX Pro — installs Xfire with three
 test photos, drives it with D-pad keyevents (focus glow, Menu settings,
 option cycling, All Apps) and saves PNGs to `custom-launcher\screenshots\`,
 plus crash + memory checks. Prerequisites: the emulator + TV image from

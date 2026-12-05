@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.familyhub.tvhome"
+    package="com.xfire.tvhome"
     android:versionCode="1"
     android:versionName="1.0">
 
-    <!-- Photos are read from the shared Pictures/FamilyHub folder (pushed over ADB).
+    <!-- Photos are read from the shared Pictures/Xfire folder (pushed over ADB).
          The grant is done once by scripts/install-custom-launcher.ps1. -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"

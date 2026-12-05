@@ -1,4 +1,4 @@
-package com.familyhub.tvhome;
+package com.xfire.tvhome;
 
 import android.app.Activity;
 import android.content.ComponentName;
@@ -50,7 +50,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * FamilyHub — a PS5-inspired home screen for Fire TV Edition sets:
+ * Xfire — a PS5-inspired home screen for Fire TV Edition sets:
  * animated aurora background, family-photo slideshow, a bottom dock of
  * large focus-glow app cards, an all-apps drawer and a small settings page.
  *
@@ -61,7 +61,7 @@ import java.util.Set;
  */
 public class MainActivity extends Activity {
 
-    private static final String PREFS = "familyhub";
+    private static final String PREFS = "xfire";
     private static final String KEY_PINNED = "pinned_order";
     private static final String KEY_HIDDEN = "hidden_apps";
     private static final String KEY_PHOTO_SECS = "photo_secs";
@@ -1045,7 +1045,7 @@ public class MainActivity extends Activity {
         settingsPanel.addView(col, colParams);
 
         TextView title = makeText(26, Color.WHITE, true);
-        title.setText("FamilyHub Settings");
+        title.setText("Xfire Settings");
         col.addView(title);
 
         photoRowValue = makeSettingRow(col, "Family photos slideshow", new View.OnClickListener() {
@@ -1273,7 +1273,7 @@ public class MainActivity extends Activity {
         List<File> dirs = new ArrayList<>();
         try {
             File pub = new File(Environment.getExternalStoragePublicDirectory(
-                    Environment.DIRECTORY_PICTURES), "FamilyHub");
+                    Environment.DIRECTORY_PICTURES), "Xfire");
             dirs.add(pub);
         } catch (Exception ignored) {
         }
@@ -1391,7 +1391,7 @@ public class MainActivity extends Activity {
         Date now = new Date();
         int hour = Integer.parseInt(new SimpleDateFormat("H", Locale.getDefault()).format(now));
         String greeting = hour < 12 ? "Good morning" : (hour < 17 ? "Good afternoon" : "Good evening");
-        greetingTv.setText(greeting + "  ·  FamilyHub");
+        greetingTv.setText(greeting + "  ·  Xfire");
         clockTv.setText(new SimpleDateFormat("h:mm", Locale.getDefault()).format(now));
         dateTv.setText(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now));
     }

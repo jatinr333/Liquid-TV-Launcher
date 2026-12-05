@@ -130,6 +130,13 @@ no Gradle, no AndroidX, no network permission, ~30 KB APK.
   App/photo loading and audio run off the main thread, and the aurora
   backdrop is pre-rendered once per screen size, so navigation stays
   responsive on 2 GB hardware.
+- **Motion & photo choreography:** Ken Burns zoom/pan (1.0→1.07×) per photo,
+  adaptive scrim/mote tint sampled from each photo, EXIF/filename caption
+  pill, gliding focus pill with breathing glow + sheen sweep, staggered dock
+  entrance, D-pad parallax + velocity boosts in the aurora, cinematic launch
+  zoom, All Apps expand/stagger, slide-in side drawers with 65% photo dim,
+  minute-flip clock, and a 12 s idle Pure Frame auto-hide (clock stays).
+  All motion respects the system animations-off setting.
 - **Fire TV options** pill: HDMI input picker/player (own TvView, like
   other Fire TV launchers), Live TV, Fire TV Settings, Amazon Home and
   device info shortcuts tuned for Fire TV Edition sets.

@@ -9,14 +9,25 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.media.ExifInterface;
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
@@ -24,6 +35,12 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.animation.AccelerateDecelerateInterpolator;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
+import android.view.animation.LinearInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -117,6 +134,24 @@ public class MainActivity extends Activity {
     private TextView particlesRowValue;
     private TextView soundsRowValue;
 
+    private GradientDrawable dockScrimGradient;
+    private View hudDockWrap;
+    private View hudButtons;
+    private TextView hudHint;
+    private TextView photoCaptionTv;
+    private View settingsCol;
+    private View fireTvCol;
+    private Animator kenBurnsAnimator;
+    private boolean hudHidden;
+    private View focusPill;
+    private ValueAnimator pillAnimator;
+    private ValueAnimator breatheAnimator;
+    private float pillLeft;
+    private float pillWidthVal;
+    private boolean pillInitialized;
+    private View dimView;
+    private int lastClockMinute = -1;
+
     private short[] tickPcm;
     private short[] selectPcm;
     private short[] backPcm;
@@ -139,6 +174,7 @@ public class MainActivity extends Activity {
     private static final class Holder {
         ImageView image;
         TextView label;
+        TextView badge;
     }
 
     private static final class FireTvHolder {
@@ -168,6 +204,13 @@ public class MainActivity extends Activity {
         photoA.setAlpha(0f);
         photoB.setAlpha(0f);
 
+        dimView = new View(this);
+        dimView.setBackgroundColor(Color.BLACK);
+        dimView.setAlpha(0f);
+        dimView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(dimView);
+
         // Top bar: greeting/clock left, pill buttons right.
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -180,8 +223,11 @@ public class MainActivity extends Activity {
         LinearLayout clockCol = new LinearLayout(this);
         clockCol.setOrientation(LinearLayout.VERTICAL);
         greetingTv = makeText(19, Color.parseColor("#B9D2F2"), false);
-        clockTv = makeText(56, Color.WHITE, true);
-        dateTv = makeText(18, Color.parseColor("#D7E6FA"), false);
+        clockTv = makeText(54, Color.WHITE, false);
+        clockTv.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        dateTv = makeText(16, Color.parseColor("#D7E6FA"), false);
+        greetingTv.setAllCaps(true);
+        dateTv.setAllCaps(true);
         clockCol.addView(greetingTv);
         clockCol.addView(clockTv);
         clockCol.addView(dateTv);
@@ -192,16 +238,23 @@ public class MainActivity extends Activity {
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.RIGHT);
-        buttons.addView(makePill("All Apps", new View.OnClickListener() {
+        hudButtons = buttons;
+        buttons.addView(makePill("All Apps", R.drawable.ic_grid, new View.OnClickListener() {
             @Override public void onClick(View v) { openDrawer(); }
         }));
-        buttons.addView(makePill("Next Photo", new View.OnClickListener() {
-            @Override public void onClick(View v) { showNextPhoto(); scheduleSlideshow(); }
+        buttons.addView(makePill("Next Photo", R.drawable.ic_next, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (aurora != null) {
+                    aurora.boostVelocity();
+                }
+                showNextPhoto();
+                scheduleSlideshow();
+            }
         }));
-        buttons.addView(makePill("Fire TV", new View.OnClickListener() {
+        buttons.addView(makePill("Fire TV", R.drawable.ic_tv, new View.OnClickListener() {
             @Override public void onClick(View v) { openFireTv(); }
         }));
-        buttons.addView(makePill("Settings", new View.OnClickListener() {
+        buttons.addView(makePill("Settings", R.drawable.ic_gear, new View.OnClickListener() {
             @Override public void onClick(View v) { openSettings(); }
         }));
         topBar.addView(buttons);
@@ -212,19 +265,31 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(250));
         dockParams.gravity = Gravity.BOTTOM;
         dockParams.setMargins(0, 0, 0, dp(34));
-        GradientDrawable dockScrim = new GradientDrawable(
+        dockScrimGradient = new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0xE6000000, 0x00000000});
-        dockWrap.setBackground(dockScrim);
+        dockWrap.setBackground(dockScrimGradient);
+        hudDockWrap = dockWrap;
         root.addView(dockWrap, dockParams);
 
-        TextView hint = makeText(13, Color.parseColor("#AFC9EC"), false);
-        hint.setText("Hold OK on a card to pin/unpin  ·  MENU opens Settings");
+        hudHint = makeText(13, Color.parseColor("#AFC9EC"), false);
+        hudHint.setText("Hold OK on a card to pin/unpin  ·  MENU opens Settings");
         FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hintParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
         hintParams.setMargins(dp(56), 0, 0, dp(296));
-        root.addView(hint, hintParams);
+        root.addView(hudHint, hintParams);
+
+        photoCaptionTv = makeText(14, Color.WHITE, false);
+        photoCaptionTv.setPadding(dp(14), dp(7), dp(14), dp(7));
+        photoCaptionTv.setBackground(labelBackground());
+        FrameLayout.LayoutParams capParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        capParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
+        capParams.setMargins(dp(56), 0, 0, dp(332));
+        photoCaptionTv.setLayoutParams(capParams);
+        photoCaptionTv.setVisibility(View.GONE);
+        root.addView(photoCaptionTv);
 
         dockScroll = new HorizontalScrollView(this);
         dockScroll.setHorizontalScrollBarEnabled(false);
@@ -235,6 +300,14 @@ public class MainActivity extends Activity {
         dockScroll.addView(dockRow, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dockWrap.addView(dockScroll);
+
+        focusPill = new View(this);
+        focusPill.setBackground(focusedCardDrawable());
+        focusPill.setVisibility(View.INVISIBLE);
+        FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(0, dp(180));
+        pillParams.topMargin = dp(35);
+        focusPill.setLayoutParams(pillParams);
+        dockWrap.addView(focusPill);
 
         root.addView(buildDrawerPanel());
         root.addView(buildFireTvPanel());
@@ -264,13 +337,22 @@ public class MainActivity extends Activity {
         return tv;
     }
 
-    private TextView makePill(String label, View.OnClickListener click) {
+    private TextView makePill(String label, int iconRes, View.OnClickListener click) {
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTextSize(16);
         tv.setTextColor(Color.WHITE);
         tv.setGravity(Gravity.CENTER);
         tv.setPadding(dp(22), dp(10), dp(22), dp(10));
+        try {
+            android.graphics.drawable.Drawable icon = getResources().getDrawable(iconRes, null);
+            if (icon != null) {
+                icon.setTint(Color.WHITE);
+                tv.setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null);
+                tv.setCompoundDrawablePadding(dp(8));
+            }
+        } catch (Exception ignored) {
+        }
         tv.setFocusable(true);
         tv.setBackground(pillSelector());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -289,7 +371,8 @@ public class MainActivity extends Activity {
                     playTick();
                 }
                 v.animate().scaleX(hasFocus ? 1.10f : 1f)
-                        .scaleY(hasFocus ? 1.10f : 1f).setDuration(120).start();
+                        .scaleY(hasFocus ? 1.10f : 1f).setDuration(180)
+                        .setInterpolator(new OvershootInterpolator(1.2f)).start();
             }
         });
         return tv;
@@ -310,19 +393,28 @@ public class MainActivity extends Activity {
 
     private StateListDrawable cardSelector() {
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},
-                rounded(Color.parseColor("#E61B3A5F"), Color.parseColor("#66B3FF"), 3, 20));
-        s.addState(new int[]{android.R.attr.state_pressed},
-                rounded(Color.parseColor("#E61B3A5F"), Color.parseColor("#66B3FF"), 3, 20));
+        s.addState(new int[]{android.R.attr.state_focused}, focusedCardDrawable());
+        s.addState(new int[]{android.R.attr.state_pressed}, focusedCardDrawable());
         s.addState(new int[]{},
                 rounded(Color.parseColor("#C20F2033"), Color.parseColor("#33000000"), 1, 20));
         return s;
     }
 
+    private Drawable focusedCardDrawable() {
+        GradientDrawable glow = rounded(0x00000000, Color.parseColor("#4D66B3FF"), 6, 26);
+        GradientDrawable face = rounded(Color.parseColor("#E61B3A5F"), Color.parseColor("#8FC1FF"), 3, 20);
+        LayerDrawable layer = new LayerDrawable(new Drawable[]{glow, face});
+        layer.setLayerInset(0, -dp(6), -dp(6), -dp(6), -dp(6));
+        layer.setLayerInset(1, 0, 0, 0, 0);
+        return layer;
+    }
+
     private StateListDrawable pillSelector() {
+        GradientDrawable focusFace = rounded(0x33FFFFFF, Color.parseColor("#E6FFFFFF"), 2, 24);
+        GradientDrawable focusBase = rounded(Color.parseColor("#990A1826"), 0x00000000, 0, 24);
+        LayerDrawable focused = new LayerDrawable(new Drawable[]{focusBase, focusFace});
         StateListDrawable s = new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},
-                rounded(Color.parseColor("#E6144475"), Color.parseColor("#66B3FF"), 2, 24));
+        s.addState(new int[]{android.R.attr.state_focused}, focused);
         s.addState(new int[]{},
                 rounded(Color.parseColor("#990A1826"), Color.parseColor("#33FFFFFF"), 1, 24));
         return s;
@@ -611,13 +703,23 @@ public class MainActivity extends Activity {
 
     private void buildDock() {
         dockRow.removeAllViews();
+        pillInitialized = false;
+        if (focusPill != null) {
+            focusPill.setVisibility(View.INVISIBLE);
+        }
         boolean labelsAlways = prefs.getInt(KEY_LABELS, 1) == 0;
-        for (final AppItem item : dockApps) {
+        for (int idx = 0; idx < dockApps.size(); idx++) {
+            final AppItem item = dockApps.get(idx);
             FrameLayout card = new FrameLayout(this);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(300), dp(168));
             lp.setMargins(dp(10), 0, dp(10), 0);
             card.setLayoutParams(lp);
-            card.setBackground(cardSelector());
+            card.setBackground(rounded(Color.parseColor("#C20F2033"), Color.parseColor("#33000000"), 1, 20));
+            card.setElevation(dp(2));
+            try {
+                card.setOutlineSpotShadowColor(Color.parseColor("#66B3FF"));
+            } catch (Exception ignored) {
+            }
             card.setFocusable(true);
             card.setTag(item.pkg);
 
@@ -645,6 +747,33 @@ public class MainActivity extends Activity {
             label.setBackground(labelsAlways ? labelBackground() : null);
             card.addView(label);
 
+            final TextView pinHint = makeText(11, Color.parseColor("#AFC9EC"), false);
+            pinHint.setText("Hold OK to unpin");
+            pinHint.setGravity(Gravity.CENTER_HORIZONTAL);
+            pinHint.setBackground(labelBackground());
+            pinHint.setVisibility(View.INVISIBLE);
+            FrameLayout.LayoutParams pinParams = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            pinParams.gravity = Gravity.BOTTOM;
+            pinParams.setMargins(dp(10), 0, dp(10), dp(40));
+            pinHint.setLayoutParams(pinParams);
+            card.addView(pinHint);
+
+            final View specular = new View(this);
+            specular.setBackgroundColor(Color.argb(140, 255, 255, 255));
+            FrameLayout.LayoutParams specParams = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(2));
+            specParams.setMargins(dp(16), dp(8), dp(16), 0);
+            specular.setLayoutParams(specParams);
+            specular.setVisibility(View.INVISIBLE);
+            card.addView(specular);
+
+            final SheenView sheen = new SheenView(this);
+            sheen.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            sheen.setVisibility(View.INVISIBLE);
+            card.addView(sheen);
+
             card.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { launchApp(item); }
             });
@@ -658,9 +787,29 @@ public class MainActivity extends Activity {
                 @Override public void onFocusChange(View v, boolean hasFocus) {
                     if (hasFocus) {
                         playTick();
+                        if (animationsOn()) {
+                            sheen.startSweep();
+                        }
+                        if (aurora != null) {
+                            aurora.boostVelocity();
+                        }
+                        moveFocusPill(v);
                     }
+                    v.setElevation(hasFocus ? dp(16) : dp(2));
+                    specular.setVisibility(hasFocus ? View.VISIBLE : View.INVISIBLE);
+                    pinHint.setVisibility(hasFocus ? View.VISIBLE : View.INVISIBLE);
+                    v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                     v.animate().scaleX(hasFocus ? 1.16f : 1f)
-                            .scaleY(hasFocus ? 1.16f : 1f).setDuration(140).start();
+                            .scaleY(hasFocus ? 1.16f : 1f).setDuration(animMs(180))
+                            .setInterpolator(new OvershootInterpolator(1.4f))
+                            .setListener(new AnimatorListenerAdapter() {
+                                @Override public void onAnimationEnd(Animator animation) {
+                                    v.setLayerType(View.LAYER_TYPE_NONE, null);
+                                }
+                                @Override public void onAnimationCancel(Animator animation) {
+                                    v.setLayerType(View.LAYER_TYPE_NONE, null);
+                                }
+                            }).start();
                     int mode = prefs.getInt(KEY_LABELS, 1);
                     label.setVisibility((mode == 0 || (mode == 1 && hasFocus))
                             ? View.VISIBLE : View.INVISIBLE);
@@ -671,7 +820,103 @@ public class MainActivity extends Activity {
                 }
             });
             dockRow.addView(card);
+
+            // Staggered launch wave: cards cascade up into place.
+            card.setAlpha(0f);
+            card.setTranslationY(dp(28));
+            card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            card.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(animationsOn() ? idx * 35L : 0)
+                    .setDuration(animMs(260))
+                    .setInterpolator(new DecelerateInterpolator())
+                    .setListener(new AnimatorListenerAdapter() {
+                        @Override public void onAnimationEnd(Animator animation) {
+                            card.setLayerType(View.LAYER_TYPE_NONE, null);
+                        }
+                        @Override public void onAnimationCancel(Animator animation) {
+                            card.setLayerType(View.LAYER_TYPE_NONE, null);
+                        }
+                    }).start();
         }
+    }
+
+    /** Glides the shared focus frame horizontally to the newly focused card. */
+    private void moveFocusPill(View card) {
+        if (focusPill == null || card == null) {
+            return;
+        }
+        int maxScroll = Math.max(0, dockRow.getWidth() - dockScroll.getWidth());
+        int finalScroll = Math.max(0, Math.min(card.getLeft() - dp(48), maxScroll));
+        final int targetLeft = card.getLeft() - finalScroll - dp(6);
+        final int targetWidth = card.getWidth() + dp(12);
+        if (pillAnimator != null) {
+            pillAnimator.cancel();
+            pillAnimator = null;
+        }
+        focusPill.setVisibility(View.VISIBLE);
+        if (!pillInitialized || !animationsOn()) {
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) focusPill.getLayoutParams();
+            lp.width = targetWidth;
+            lp.leftMargin = targetLeft;
+            focusPill.setLayoutParams(lp);
+            pillLeft = targetLeft;
+            pillWidthVal = targetWidth;
+            pillInitialized = true;
+            startBreathingGlow();
+            return;
+        }
+        final float startLeft = pillLeft;
+        final float startWidth = pillWidthVal;
+        pillLeft = targetLeft;
+        pillWidthVal = targetWidth;
+        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(animMs(180));
+        anim.setInterpolator(new PathInterpolator(0.4f, 0f, 0.2f, 1f)); // Material fast-out-slow-in
+        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator a) {
+                float t = (Float) a.getAnimatedValue();
+                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) focusPill.getLayoutParams();
+                lp.width = Math.round(startWidth + (targetWidth - startWidth) * t);
+                lp.leftMargin = Math.round(startLeft + (targetLeft - startLeft) * t);
+                focusPill.setLayoutParams(lp);
+            }
+        });
+        pillAnimator = anim;
+        anim.start();
+        startBreathingGlow();
+    }
+
+    private void startBreathingGlow() {
+        if (breatheAnimator != null || !animationsOn() || focusPill == null) {
+            return;
+        }
+        breatheAnimator = ValueAnimator.ofFloat(0.85f, 0.45f);
+        breatheAnimator.setDuration(1400);
+        breatheAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
+        breatheAnimator.setRepeatMode(ValueAnimator.REVERSE);
+        breatheAnimator.setRepeatCount(ValueAnimator.INFINITE);
+        breatheAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator a) {
+                if (focusPill != null) {
+                    focusPill.setAlpha((Float) a.getAnimatedValue());
+                }
+            }
+        });
+        breatheAnimator.start();
+    }
+
+    private void stopBreathingGlow() {
+        if (breatheAnimator != null) {
+            breatheAnimator.cancel();
+            breatheAnimator = null;
+            if (focusPill != null) {
+                focusPill.setAlpha(1f);
+            }
+        }
+    }
+
+    private int animMs(int ms) {
+        return animationsOn() ? ms : 0;
     }
 
     private void focusFirstDockCard() {
@@ -684,18 +929,41 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void launchApp(AppItem item) {
+    private void launchApp(final AppItem item) {
         PackageManager pm = getPackageManager();
-        Intent intent = pm.getLeanbackLaunchIntentForPackage(item.pkg);
-        if (intent == null) {
-            intent = pm.getLaunchIntentForPackage(item.pkg);
-        }
+        final Intent intent = pm.getLeanbackLaunchIntentForPackage(item.pkg) != null
+                ? pm.getLeanbackLaunchIntentForPackage(item.pkg)
+                : pm.getLaunchIntentForPackage(item.pkg);
         if (intent == null) {
             toast(item.label + " cannot be opened");
             return;
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         playSelect();
+        final View card = dockRow != null ? dockRow.findViewWithTag(item.pkg) : null;
+        if (animationsOn() && card != null) {
+            // Cinematic launch: focused card zooms up, rest of HUD fades out.
+            card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            card.animate().scaleX(1.25f).scaleY(1.25f).setDuration(160)
+                    .setInterpolator(new AccelerateInterpolator()).start();
+            View[] hud = {hudButtons, greetingTv, dateTv, hudHint};
+            for (View v : hud) {
+                if (v != null) {
+                    v.animate().alpha(0f).setDuration(160).start();
+                }
+            }
+            handler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    card.setLayerType(View.LAYER_TYPE_NONE, null);
+                    try {
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        toast("Could not open " + item.label);
+                    }
+                }
+            }, 165);
+            return;
+        }
         try {
             startActivity(intent);
         } catch (Exception e) {
@@ -763,6 +1031,14 @@ public class MainActivity extends Activity {
         drawerPanel.setVisibility(View.GONE);
         settingsPanel.setVisibility(View.GONE);
         fireTvPanel.setVisibility(View.VISIBLE);
+        if (fireTvCol != null) {
+            fireTvCol.setTranslationX(dp(360));
+            fireTvCol.animate().translationX(0f).setDuration(animMs(260))
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        if (dimView != null) {
+            dimView.animate().alpha(0.35f).setDuration(animMs(260)).start();
+        }
         fireTvGrid.post(new Runnable() {
             @Override public void run() {
                 if (fireTvGrid.getChildCount() > 0) {
@@ -776,7 +1052,7 @@ public class MainActivity extends Activity {
 
     private View buildDrawerPanel() {
         drawerPanel = new FrameLayout(this);
-        drawerPanel.setBackgroundColor(Color.argb(215, 4, 8, 18));
+        drawerPanel.setBackgroundColor(Color.argb(130, 4, 8, 18)); // frosted: photo shows through
         drawerPanel.setVisibility(View.GONE);
         drawerPanel.setFocusable(true);
 
@@ -851,9 +1127,21 @@ public class MainActivity extends Activity {
                 tv.setLayoutParams(tvParams);
                 tv.setBackground(labelBackground());
                 card.addView(tv);
+                TextView badge = makeText(11, Color.parseColor("#FFD166"), true);
+                badge.setText("★ Pinned");
+                badge.setPadding(dp(8), dp(4), dp(8), dp(4));
+                badge.setBackground(labelBackground());
+                FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                badgeParams.gravity = Gravity.TOP | Gravity.RIGHT;
+                badgeParams.setMargins(0, dp(8), dp(8), 0);
+                badge.setLayoutParams(badgeParams);
+                badge.setVisibility(View.GONE);
+                card.addView(badge);
                 holder = new Holder();
                 holder.image = iv;
                 holder.label = tv;
+                holder.badge = badge;
                 card.setTag(holder);
                 card.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                     @Override public void onFocusChange(View v, boolean hasFocus) {
@@ -866,10 +1154,13 @@ public class MainActivity extends Activity {
                 card = (FrameLayout) convertView;
                 holder = (Holder) card.getTag();
             }
+            card.setAlpha(1f);
+            card.setTranslationY(0f);
             AppItem item = drawerApps.get(position);
             ensureArt(item);
             holder.image.setImageDrawable(item.art);
             holder.label.setText(item.label);
+            holder.badge.setVisibility(pinnedOrder().contains(item.pkg) ? View.VISIBLE : View.GONE);
             return card;
         }
     }
@@ -880,6 +1171,11 @@ public class MainActivity extends Activity {
             fireTvPanel.setVisibility(View.GONE);
         }
         drawerPanel.setVisibility(View.VISIBLE);
+        drawerPanel.setScaleX(0.94f);
+        drawerPanel.setScaleY(0.94f);
+        drawerPanel.setAlpha(0f);
+        drawerPanel.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(animMs(200)).setInterpolator(new DecelerateInterpolator()).start();
         loadAppsAsync(new Runnable() {
             @Override public void run() {
                 rebuildDockApps();
@@ -892,6 +1188,15 @@ public class MainActivity extends Activity {
                         if (drawerGrid.getChildCount() > 0) {
                             drawerGrid.getChildAt(0).requestFocus();
                         }
+                        for (int i = 0; i < drawerGrid.getChildCount(); i++) {
+                            View child = drawerGrid.getChildAt(i);
+                            child.setAlpha(0f);
+                            child.setTranslationY(dp(12));
+                            child.animate().alpha(1f).translationY(0f)
+                                    .setStartDelay(animationsOn() ? i * 35L : 0)
+                                    .setDuration(animMs(180))
+                                    .setInterpolator(new DecelerateInterpolator()).start();
+                        }
                     }
                 });
             }
@@ -902,7 +1207,7 @@ public class MainActivity extends Activity {
 
     private View buildFireTvPanel() {
         fireTvPanel = new FrameLayout(this);
-        fireTvPanel.setBackgroundColor(Color.argb(215, 4, 8, 18));
+        fireTvPanel.setBackgroundColor(Color.TRANSPARENT); // photo stays visible left of the drawer
         fireTvPanel.setVisibility(View.GONE);
         fireTvPanel.setFocusable(true);
 
@@ -910,13 +1215,14 @@ public class MainActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(36), dp(30), dp(36), dp(30));
         col.setBackground(panelDrawable());
+        fireTvCol = col;
         FrameLayout.LayoutParams colParams = new FrameLayout.LayoutParams(
-                dp(860), ViewGroup.LayoutParams.MATCH_PARENT);
-        colParams.gravity = Gravity.CENTER;
-        colParams.setMargins(dp(30), dp(40), dp(30), dp(40));
+                dp(330), ViewGroup.LayoutParams.MATCH_PARENT);
+        colParams.gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
+        colParams.setMargins(0, dp(24), dp(24), dp(24));
         fireTvPanel.addView(col, colParams);
 
-        TextView title = makeText(26, Color.WHITE, true);
+        TextView title = makeText(22, Color.WHITE, true);
         title.setText("Fire TV Options");
         col.addView(title);
 
@@ -929,7 +1235,7 @@ public class MainActivity extends Activity {
         col.addView(sub);
 
         fireTvGrid = new GridView(this);
-        fireTvGrid.setNumColumns(3);
+        fireTvGrid.setNumColumns(1);
         fireTvGrid.setHorizontalSpacing(dp(16));
         fireTvGrid.setVerticalSpacing(dp(16));
         fireTvGrid.setPadding(0, dp(14), 0, 0);
@@ -992,15 +1298,15 @@ public class MainActivity extends Activity {
                 card.setBackground(cardSelector());
                 LinearLayout inner = new LinearLayout(MainActivity.this);
                 inner.setOrientation(LinearLayout.VERTICAL);
-                inner.setGravity(Gravity.CENTER);
+                inner.setGravity(Gravity.CENTER_VERTICAL);
                 inner.setPadding(dp(18), dp(12), dp(18), dp(12));
                 card.addView(inner, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                TextView titleTv = makeText(20, Color.WHITE, true);
-                titleTv.setGravity(Gravity.CENTER);
+                TextView titleTv = makeText(19, Color.WHITE, true);
+                titleTv.setGravity(Gravity.CENTER_VERTICAL);
                 inner.addView(titleTv);
                 TextView subTv = makeText(14, Color.parseColor("#AFC9EC"), false);
-                subTv.setGravity(Gravity.CENTER);
+                subTv.setGravity(Gravity.CENTER_VERTICAL);
                 LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 subLp.topMargin = dp(6);
@@ -1015,8 +1321,9 @@ public class MainActivity extends Activity {
                         if (hasFocus) {
                             playTick();
                         }
-                        v.animate().scaleX(hasFocus ? 1.06f : 1f)
-                                .scaleY(hasFocus ? 1.06f : 1f).setDuration(120).start();
+                        v.animate().scaleX(hasFocus ? 1.03f : 1f)
+                                .scaleY(hasFocus ? 1.03f : 1f).setDuration(180)
+                                .setInterpolator(new OvershootInterpolator(1.2f)).start();
                     }
                 });
             } else {
@@ -1031,7 +1338,7 @@ public class MainActivity extends Activity {
 
     private View buildSettingsPanel() {
         settingsPanel = new FrameLayout(this);
-        settingsPanel.setBackgroundColor(Color.argb(215, 4, 8, 18));
+        settingsPanel.setBackgroundColor(Color.TRANSPARENT); // photo stays visible left of the drawer
         settingsPanel.setVisibility(View.GONE);
         settingsPanel.setFocusable(true);
 
@@ -1039,12 +1346,14 @@ public class MainActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         col.setPadding(dp(36), dp(30), dp(36), dp(30));
         col.setBackground(panelDrawable());
+        settingsCol = col;
         FrameLayout.LayoutParams colParams = new FrameLayout.LayoutParams(
-                dp(760), ViewGroup.LayoutParams.WRAP_CONTENT);
-        colParams.gravity = Gravity.CENTER;
+                dp(330), ViewGroup.LayoutParams.MATCH_PARENT);
+        colParams.gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
+        colParams.setMargins(0, dp(24), dp(24), dp(24));
         settingsPanel.addView(col, colParams);
 
-        TextView title = makeText(26, Color.WHITE, true);
+        TextView title = makeText(22, Color.WHITE, true);
         title.setText("Xfire Settings");
         col.addView(title);
 
@@ -1116,11 +1425,11 @@ public class MainActivity extends Activity {
             }
         });
 
-        TextView nameTv = makeText(18, Color.WHITE, false);
+        TextView nameTv = makeText(16, Color.WHITE, false);
         nameTv.setText(name);
         row.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView valueTv = makeText(18, Color.parseColor("#8FC1FF"), true);
+        TextView valueTv = makeText(16, Color.parseColor("#8FC1FF"), true);
         valueTv.setGravity(Gravity.RIGHT);
         row.addView(valueTv);
         LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
@@ -1131,7 +1440,7 @@ public class MainActivity extends Activity {
     }
 
     private void addSettingAction(LinearLayout parent, String name, View.OnClickListener click) {
-        TextView tv = makeText(18, Color.WHITE, false);
+        TextView tv = makeText(16, Color.WHITE, false);
         tv.setText(name);
         tv.setPadding(dp(22), dp(13), dp(22), dp(13));
         tv.setFocusable(true);
@@ -1223,6 +1532,14 @@ public class MainActivity extends Activity {
         }
         refreshSettingValues();
         settingsPanel.setVisibility(View.VISIBLE);
+        if (settingsCol != null) {
+            settingsCol.setTranslationX(dp(360));
+            settingsCol.animate().translationX(0f).setDuration(animMs(260))
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        if (dimView != null) {
+            dimView.animate().alpha(0.35f).setDuration(animMs(260)).start();
+        }
         settingsPanel.post(new Runnable() {
             @Override public void run() {
                 requestFirstChildFocus((ViewGroup) settingsPanel);
@@ -1248,6 +1565,9 @@ public class MainActivity extends Activity {
         settingsPanel.setVisibility(View.GONE);
         if (fireTvPanel != null) {
             fireTvPanel.setVisibility(View.GONE);
+        }
+        if (dimView != null) {
+            dimView.animate().alpha(0f).setDuration(animMs(200)).start();
         }
     }
 
@@ -1326,12 +1646,15 @@ public class MainActivity extends Activity {
                     return;
                 }
                 photoPos = (photoPos + 1) % photos.size();
-                final Bitmap bmp = decodeSampled(photos.get(photoPos), 1920, 1080);
+                final File file = photos.get(photoPos);
+                final Bitmap bmp = decodeSampled(file, 1920, 1080);
+                final int accent = bmp != null ? computeAccent(bmp) : Color.parseColor("#0A1A33");
+                final String caption = computeCaption(file);
                 handler.post(new Runnable() {
                     @Override public void run() {
                         photoLoading = false;
                         if (bmp != null) {
-                            applyPhotoBitmap(bmp);
+                            applyPhotoBitmap(bmp, accent, caption);
                         }
                     }
                 });
@@ -1339,7 +1662,7 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void applyPhotoBitmap(Bitmap bmp) {
+    private void applyPhotoBitmap(Bitmap bmp, int accent, String caption) {
         showingB = !showingB;
         ImageView incoming = showingB ? photoB : photoA;
         ImageView outgoing = showingB ? photoA : photoB;
@@ -1354,6 +1677,30 @@ public class MainActivity extends Activity {
             incoming.setAlpha(1f);
             outgoing.animate().alpha(0f).setDuration(1100).start();
         }
+        // Adaptive ambient scrim: tint the dock gradient + aurora motes to the photo.
+        if (dockScrimGradient != null) {
+            int r = Color.red(accent) * 35 / 100;
+            int g = Color.green(accent) * 35 / 100;
+            int b = Color.blue(accent) * 35 / 100;
+            dockScrimGradient.setColors(new int[]{Color.argb(230, r, g, b), Color.argb(0, r, g, b)});
+        }
+        if (aurora != null) {
+            int lr = (Color.red(accent) + 255) / 2;
+            int lg = (Color.green(accent) + 255) / 2;
+            int lb = (Color.blue(accent) + 255) / 2;
+            aurora.setMoteTint(Color.rgb(lr, lg, lb));
+        }
+        if (photoCaptionTv != null) {
+            if (caption != null && !caption.isEmpty()) {
+                photoCaptionTv.setText(caption);
+                photoCaptionTv.setVisibility(View.VISIBLE);
+                photoCaptionTv.setAlpha(0f);
+                photoCaptionTv.animate().alpha(1f).setStartDelay(600).setDuration(800).start();
+            } else {
+                photoCaptionTv.setVisibility(View.GONE);
+            }
+        }
+        startKenBurns(incoming);
         photoShown = true;
     }
 
@@ -1378,6 +1725,118 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean animationsOn() {
+        try {
+            return Settings.Global.getInt(getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1) != 0;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** Slow 1.0x -> 1.06x zoom + drift over the slideshow interval (Ken Burns). */
+    private void startKenBurns(ImageView view) {
+        if (kenBurnsAnimator != null) {
+            kenBurnsAnimator.cancel();
+            kenBurnsAnimator = null;
+        }
+        view.setScaleX(1f);
+        view.setScaleY(1f);
+        view.setTranslationX(0f);
+        view.setTranslationY(0f);
+        if (!animationsOn()) {
+            return;
+        }
+        int secs = prefs.getInt(KEY_PHOTO_SECS, 60);
+        long duration = secs > 0 ? secs * 1000L : 60000L;
+        int w = view.getWidth() > 0 ? view.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        int h = view.getHeight() > 0 ? view.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        int dir = Math.floorMod(photoPos, 4);
+        view.setPivotX(w * ((dir == 1 || dir == 2) ? 0.78f : 0.22f));
+        view.setPivotY(h * ((dir == 2 || dir == 3) ? 0.78f : 0.22f));
+        float dx = w * 0.02f * ((dir % 2 == 0) ? -1f : 1f);
+        float dy = h * 0.02f * (dir < 2 ? 1f : -1f);
+        AnimatorSet set = new AnimatorSet();
+        set.playTogether(
+                ObjectAnimator.ofFloat(view, "scaleX", 1f, 1.07f),
+                ObjectAnimator.ofFloat(view, "scaleY", 1f, 1.07f),
+                ObjectAnimator.ofFloat(view, "translationX", 0f, dx),
+                ObjectAnimator.ofFloat(view, "translationY", 0f, dy));
+        set.setDuration(duration);
+        set.setInterpolator(new LinearInterpolator());
+        kenBurnsAnimator = set;
+        set.start();
+    }
+
+    /** Average colour of the photo's lower half, from a 16x16 thumbnail. */
+    private int computeAccent(Bitmap bmp) {
+        try {
+            Bitmap small = Bitmap.createScaledBitmap(bmp, 16, 16, true);
+            int[] px = new int[16 * 16];
+            small.getPixels(px, 0, 16, 0, 0, 16, 16);
+            small.recycle();
+            long r = 0;
+            long g = 0;
+            long b = 0;
+            int n = 0;
+            for (int y = 8; y < 16; y++) {
+                for (int x = 0; x < 16; x++) {
+                    int c = px[y * 16 + x];
+                    r += Color.red(c);
+                    g += Color.green(c);
+                    b += Color.blue(c);
+                    n++;
+                }
+            }
+            if (n == 0) {
+                return Color.parseColor("#0A1A33");
+            }
+            return Color.rgb((int) (r / n), (int) (g / n), (int) (b / n));
+        } catch (Exception e) {
+            return Color.parseColor("#0A1A33");
+        }
+    }
+
+    /** "Goa Trip • Dec 2025" from filename + EXIF date, or whichever exists. */
+    private String computeCaption(File file) {
+        String name = file.getName();
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            name = name.substring(0, dot);
+        }
+        String cleaned = name.replace('_', ' ').replace('-', ' ').trim().replaceAll("\\s+", " ");
+        String lower = cleaned.toLowerCase(Locale.US);
+        String title = null;
+        if (!lower.startsWith("img") && !lower.startsWith("dsc") && !lower.startsWith("pxl")
+                && !lower.startsWith("vid") && cleaned.length() > 2) {
+            title = cleaned;
+        }
+        String date = null;
+        try {
+            ExifInterface exif = new ExifInterface(file.getAbsolutePath());
+            String dt = exif.getAttribute("DateTimeOriginal");
+            if (dt == null) {
+                dt = exif.getAttribute(ExifInterface.TAG_DATETIME);
+            }
+            if (dt != null) {
+                java.text.SimpleDateFormat in = new java.text.SimpleDateFormat(
+                        "yyyy:MM:dd HH:mm:ss", Locale.US);
+                java.util.Date parsed = in.parse(dt.trim());
+                if (parsed != null) {
+                    date = new java.text.SimpleDateFormat("MMM yyyy", Locale.getDefault()).format(parsed);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (title != null && date != null) {
+            return title + " • " + date;
+        }
+        if (title != null) {
+            return title;
+        }
+        return date != null ? date : "";
+    }
+
     // ------------------------------------------------------------------ clock
 
     private final Runnable clockRunnable = new Runnable() {
@@ -1394,6 +1853,52 @@ public class MainActivity extends Activity {
         greetingTv.setText(greeting + "  ·  Xfire");
         clockTv.setText(new SimpleDateFormat("h:mm", Locale.getDefault()).format(now));
         dateTv.setText(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now));
+        int minute = java.util.Calendar.getInstance().get(java.util.Calendar.MINUTE);
+        if (lastClockMinute != -1 && minute != lastClockMinute && animationsOn()) {
+            clockTv.setTranslationY(dp(8));
+            clockTv.setAlpha(0f);
+            clockTv.animate().translationY(0f).alpha(1f).setDuration(180)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+        }
+        lastClockMinute = minute;
+    }
+
+    // ------------------------------------------------------------- idle HUD
+
+    private final Runnable idleRunnable = new Runnable() {
+        @Override public void run() {
+            if (anyPanelVisible()) {
+                handler.postDelayed(this, 5000);
+                return;
+            }
+            hudHidden = true;
+            fadeHud(0f);
+        }
+    };
+
+    private boolean anyPanelVisible() {
+        return drawerPanel.getVisibility() == View.VISIBLE
+                || settingsPanel.getVisibility() == View.VISIBLE
+                || (fireTvPanel != null && fireTvPanel.getVisibility() == View.VISIBLE);
+    }
+
+    private void fadeHud(float alpha) {
+        View[] views = {hudDockWrap, hudButtons, greetingTv, dateTv, hudHint};
+        for (View v : views) {
+            if (v != null) {
+                v.animate().cancel();
+                v.animate().alpha(alpha).setDuration(alpha == 1f ? 300 : 900).start();
+            }
+        }
+    }
+
+    private void resetIdleTimer() {
+        handler.removeCallbacks(idleRunnable);
+        if (hudHidden) {
+            hudHidden = false;
+            fadeHud(1f);
+        }
+        handler.postDelayed(idleRunnable, 12000);
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -1408,6 +1913,8 @@ public class MainActivity extends Activity {
                 focusFirstDockCard();
             }
         });
+        hudHidden = false;
+        fadeHud(1f);
         refreshSettingValues();
         applyParticlePref();
         updateClock();
@@ -1417,17 +1924,21 @@ public class MainActivity extends Activity {
             showNextPhoto();
         }
         scheduleSlideshow();
+        resetIdleTimer();
     }
 
     @Override
     protected void onPause() {
+        stopBreathingGlow();
         handler.removeCallbacks(clockRunnable);
         handler.removeCallbacks(photoRunnable);
+        handler.removeCallbacks(idleRunnable);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        stopBreathingGlow();
         synchronized (soundLock) {
             try {
                 if (audioTrack != null) {
@@ -1443,6 +1954,15 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
+        if (hudHidden) {
+            resetIdleTimer();
+            return true;
+        }
+        resetIdleTimer();
+        if (aurora != null && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            aurora.onNavigate(keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
+        }
         if (keyCode == KeyEvent.KEYCODE_BACK
                 && (drawerPanel.getVisibility() == View.VISIBLE
                 || settingsPanel.getVisibility() == View.VISIBLE
@@ -1459,6 +1979,70 @@ public class MainActivity extends Activity {
             return true;
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    /** Diagonal light-sheen sweep for focused cards; shader/matrix reused, no per-frame allocation. */
+    private static final class SheenView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Matrix matrix = new Matrix();
+        private float progress = 1f;
+        private ValueAnimator animator;
+
+        SheenView(android.content.Context context) {
+            super(context);
+        }
+
+        @Override
+        protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            super.onSizeChanged(w, h, oldW, oldH);
+            if (w > 0 && h > 0) {
+                paint.setShader(new LinearGradient(0, 0, w * 0.7f, h,
+                        new int[]{0x00000000, 0x5AFFFFFF, 0x00000000}, null, Shader.TileMode.CLAMP));
+            }
+        }
+
+        void startSweep() {
+            if (animator != null) {
+                animator.cancel();
+            }
+            progress = 0f;
+            setVisibility(View.VISIBLE);
+            animator = ValueAnimator.ofFloat(0f, 1f);
+            animator.setDuration(600);
+            animator.setInterpolator(new DecelerateInterpolator());
+            animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator a) {
+                    progress = (Float) a.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            animator.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator animation) {
+                    progress = 1f;
+                    setVisibility(View.INVISIBLE);
+                    invalidate();
+                }
+                @Override public void onAnimationCancel(Animator animation) {
+                    progress = 1f;
+                    setVisibility(View.INVISIBLE);
+                    invalidate();
+                }
+            });
+            animator.start();
+        }
+
+        @Override
+        protected void onDraw(android.graphics.Canvas canvas) {
+            super.onDraw(canvas);
+            int w = getWidth();
+            if (w <= 0 || progress >= 1f || paint.getShader() == null) {
+                return;
+            }
+            matrix.reset();
+            matrix.setTranslate(-w + progress * 2f * w, 0);
+            paint.getShader().setLocalMatrix(matrix);
+            canvas.drawRect(0, 0, w, getHeight(), paint);
+        }
     }
 
     private void toast(String message) {

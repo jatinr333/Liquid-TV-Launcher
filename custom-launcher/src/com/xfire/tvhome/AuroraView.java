@@ -36,6 +36,9 @@ public class AuroraView extends View {
     private final Paint[] blobPaints = new Paint[BLOBS.length];
     private final Paint particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Bitmap bgCache;
+    private float parallaxTarget;
+    private float parallaxCurrent;
+    private long boostUntilMs;
 
     private final float[] pX = new float[PARTICLE_COUNT];
     private final float[] pY = new float[PARTICLE_COUNT];
@@ -78,6 +81,32 @@ public class AuroraView extends View {
         invalidate();
     }
 
+    /** Tints the motes toward the current photo's palette (adaptive scrim). */
+    public void setMoteTint(int color) {
+        particlePaint.setColor(color);
+        invalidate();
+    }
+
+    /** Shift layers opposite the D-pad direction (called by the activity). */
+    public void onNavigate(int direction) {
+        float maxShift = 28f * density;
+        parallaxTarget -= direction * maxShift;
+        if (parallaxTarget < -maxShift) {
+            parallaxTarget = -maxShift;
+        }
+        if (parallaxTarget > maxShift) {
+            parallaxTarget = maxShift;
+        }
+        boostUntilMs = System.currentTimeMillis() + 400;
+        invalidate();
+    }
+
+    /** Briefly boosts mote drift (Next Photo / dock movement), then settles. */
+    public void boostVelocity() {
+        boostUntilMs = System.currentTimeMillis() + 400;
+        invalidate();
+    }
+
     private boolean animationsOn() {
         try {
             return Settings.Global.getInt(getContext().getContentResolver(),
@@ -114,7 +143,8 @@ public class AuroraView extends View {
 
     /** Pre-renders gradient + aurora blobs once per size; frames then just blit it. */
     private void buildBgCache(int w, int h) {
-        if (bgCache != null && bgCache.getWidth() == w && bgCache.getHeight() == h) {
+        // Cache is overscanned by 32px on every side so parallax shifts never expose edges.
+        if (bgCache != null && bgCache.getWidth() == w + 64 && bgCache.getHeight() == h + 64) {
             return;
         }
         if (bgCache != null) {
@@ -122,9 +152,10 @@ public class AuroraView extends View {
             bgCache = null;
         }
         try {
-            bgCache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            bgCache = Bitmap.createBitmap(w + 64, h + 64, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(bgCache);
-            c.drawRect(0, 0, w, h, bgPaint);
+            c.translate(32, 32);
+            c.drawRect(-32, -32, w + 64, h + 64, bgPaint);
             float maxDim = Math.max(w, h);
             for (int i = 0; i < BLOBS.length; i++) {
                 if (blobPaints[i] != null) {
@@ -145,8 +176,12 @@ public class AuroraView extends View {
         if (w <= 0 || h <= 0) {
             return;
         }
+        parallaxCurrent += (parallaxTarget - parallaxCurrent) * 0.12f;
+        if (Math.abs(parallaxTarget - parallaxCurrent) < 0.1f) {
+            parallaxCurrent = parallaxTarget;
+        }
         if (bgCache != null) {
-            canvas.drawBitmap(bgCache, 0, 0, null);
+            canvas.drawBitmap(bgCache, parallaxCurrent * 0.43f - 32f, -32f, null);
         } else {
             canvas.drawRect(0, 0, w, h, bgPaint);
             for (int i = 0; i < BLOBS.length; i++) {
@@ -158,6 +193,9 @@ public class AuroraView extends View {
         }
 
         if (!particlesEnabled) {
+            if (running && Math.abs(parallaxTarget - parallaxCurrent) > 0.5f) {
+                postInvalidateDelayed(33);
+            }
             return;
         }
         long now = System.nanoTime();
@@ -168,10 +206,17 @@ public class AuroraView extends View {
         }
         boolean animate = animationsOn();
         double t = now / 1_000_000_000.0;
+        long nowMs = System.currentTimeMillis();
+        float boost = 1f;
+        if (nowMs < boostUntilMs) {
+            boost = 1f + 1.2f * ((boostUntilMs - nowMs) / 400f);
+        }
+        canvas.save();
+        canvas.translate(parallaxCurrent, 0f); // near layer: full ±28dp shift
         for (int i = 0; i < PARTICLE_COUNT; i++) {
             if (animate) {
-                pY[i] -= (pSpeed[i] * dt) / h;
-                pX[i] += (float) (Math.sin(t * 0.35 + pPhase[i]) * 0.10 * dt * density) / w;
+                pY[i] -= (pSpeed[i] * dt * boost) / h;
+                pX[i] += (float) (Math.sin(t * 0.35 + pPhase[i]) * 0.10 * dt * boost * density) / w;
                 if (pY[i] < -0.02f) {
                     pY[i] = 1.02f;
                     pX[i] = random.nextFloat();
@@ -186,7 +231,9 @@ public class AuroraView extends View {
             particlePaint.setAlpha(alpha);
             canvas.drawCircle(pX[i] * w, pY[i] * h, pSize[i], particlePaint);
         }
-        if (running && animate) {
+        canvas.restore();
+        if (running && animate
+                && (particlesEnabled || Math.abs(parallaxTarget - parallaxCurrent) > 0.5f)) {
             postInvalidateDelayed(33); // ~30 fps is plenty for drifting motes
         }
     }

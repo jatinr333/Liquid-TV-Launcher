@@ -39,9 +39,11 @@ Invoke-Step 'aapt2 link APK' (Join-Path $bt 'aapt2.exe') @(
     '-I', $androidJar,
     '--manifest', (Join-Path $proj 'AndroidManifest.xml'),
     (Join-Path $build 'res.zip'),
-    '--min-sdk-version', '26', '--target-sdk-version', '30', '--auto-add-overlay')
+    '--min-sdk-version', '26', '--target-sdk-version', '30',
+    '--java', (Join-Path $build 'gen'), '--auto-add-overlay')
 
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $proj 'src') -Recurse -Filter '*.java' | ForEach-Object { $_.FullName })
+$sources += @(Get-ChildItem -LiteralPath (Join-Path $build 'gen') -Recurse -Filter '*.java' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 if ($sources.Count -eq 0) { throw 'No Java sources found under src\' }
 $javacArgs = @(
     '-encoding', 'UTF-8', '-source', '8', '-target', '8',

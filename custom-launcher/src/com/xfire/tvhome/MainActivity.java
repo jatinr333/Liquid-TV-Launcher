@@ -93,7 +93,10 @@ public class MainActivity extends Activity {
     private final String[] DEFAULT_DOCK = {
             "com.netflix.ninja",
             "com.google.android.youtube.tv",
+            "com.amazon.firetv.youtube",
             "com.amazon.avod.thirdpartyclient",
+            "com.amazon.firebat",
+            "in.startv.hotstar",
             "com.disney.disneyplus",
             "com.spotify.tv.android",
             "com.apple.atve.androidtv.appletv",
@@ -169,6 +172,7 @@ public class MainActivity extends Activity {
         String pkg;
         String label;
         Drawable art;
+        boolean userApp;
     }
 
     private static final class Holder {
@@ -560,6 +564,7 @@ public class MainActivity extends Activity {
                 ApplicationInfo ai = ri.activityInfo.applicationInfo;
                 AppItem item = new AppItem();
                 item.pkg = pkg;
+                item.userApp = (ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0;
                 try {
                     CharSequence l = ri.loadLabel(pm);
                     item.label = (l != null && l.length() > 0) ? l.toString() : ai.loadLabel(pm).toString();
@@ -579,8 +584,15 @@ public class MainActivity extends Activity {
         });
 
         Set<String> hidden = hiddenApps();
+        // User-installed apps first so they are actually visible in the
+        // drawer/dock on Fire OS sets with 100+ preinstalled apps.
         for (AppItem item : outAll) {
-            if (!hidden.contains(item.pkg)) {
+            if (item.userApp && !hidden.contains(item.pkg)) {
+                outDrawer.add(item);
+            }
+        }
+        for (AppItem item : outAll) {
+            if (!item.userApp && !hidden.contains(item.pkg)) {
                 outDrawer.add(item);
             }
         }

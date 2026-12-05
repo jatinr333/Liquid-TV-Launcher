@@ -56,8 +56,12 @@ $dexDir = Join-Path $build 'dex'
 New-Item -ItemType Directory -Path $dexDir -Force | Out-Null
 $classFiles = @(Get-ChildItem -LiteralPath (Join-Path $build 'classes') -Recurse -Filter '*.class' | ForEach-Object { $_.FullName })
 if ($classFiles.Count -eq 0) { throw 'No .class files produced by javac.' }
-$d8Args = @('--min-api', '26', '--lib', $androidJar, '--output', $dexDir)
-$d8Args += $classFiles
+# Pack classes into a jar first: d8.bat runs through cmd.exe (8191-char command
+# line limit) and does not accept directories, so one jar is the safe input.
+$classesJar = Join-Path $build 'classes.jar'
+Invoke-Step 'jar classes' (Join-Path $jdkDir 'bin\jar.exe') @(
+    'cf', $classesJar, '-C', (Join-Path $build 'classes'), '.')
+$d8Args = @('--min-api', '26', '--lib', $androidJar, '--output', $dexDir, $classesJar)
 Invoke-Step 'd8 dex' (Join-Path $bt 'd8.bat') $d8Args
 
 $withDex = Join-Path $build 'app-with-dex.apk'

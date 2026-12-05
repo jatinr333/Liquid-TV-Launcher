@@ -815,7 +815,7 @@ public class MainActivity extends Activity {
                             ? View.VISIBLE : View.INVISIBLE);
                     label.setBackground(label.getVisibility() == View.VISIBLE ? labelBackground() : null);
                     if (hasFocus) {
-                        dockScroll.smoothScrollTo(Math.max(0, v.getLeft() - dp(48)), 0);
+                        dockScroll.scrollTo(Math.max(0, v.getLeft() - dp(48)), 0);
                     }
                 }
             });
@@ -850,23 +850,35 @@ public class MainActivity extends Activity {
         final int targetLeft = card.getLeft() - finalScroll - dp(6);
         final int targetWidth = card.getWidth() + dp(12);
         if (pillAnimator != null) {
-            pillAnimator.cancel();
+            pillAnimator.cancel(); // listener normalizes layout to the old target
             pillAnimator = null;
         }
         focusPill.setVisibility(View.VISIBLE);
+        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) focusPill.getLayoutParams();
         if (!pillInitialized || !animationsOn()) {
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) focusPill.getLayoutParams();
             lp.width = targetWidth;
             lp.leftMargin = targetLeft;
             focusPill.setLayoutParams(lp);
+            focusPill.setScaleX(1f);
+            focusPill.setTranslationX(0f);
+            focusPill.setPivotX(0f);
             pillLeft = targetLeft;
             pillWidthVal = targetWidth;
             pillInitialized = true;
             startBreathingGlow();
             return;
         }
-        final float startLeft = pillLeft;
-        final float startWidth = pillWidthVal;
+        // Transform-only glide: normalize any in-flight transform into layout
+        // bounds once, then animate translation/scale (no per-frame relayout).
+        final int startLeft = Math.round(lp.leftMargin + focusPill.getTranslationX());
+        final int startWidth = Math.round(lp.width * focusPill.getScaleX());
+        final int layoutWidth = Math.max(startWidth, targetWidth);
+        lp.width = layoutWidth;
+        lp.leftMargin = startLeft;
+        focusPill.setLayoutParams(lp);
+        focusPill.setPivotX(0f);
+        focusPill.setScaleX(layoutWidth == 0 ? 1f : startWidth / (float) layoutWidth);
+        focusPill.setTranslationX(0f);
         pillLeft = targetLeft;
         pillWidthVal = targetWidth;
         ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
@@ -875,11 +887,21 @@ public class MainActivity extends Activity {
         anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override public void onAnimationUpdate(ValueAnimator a) {
                 float t = (Float) a.getAnimatedValue();
-                FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) focusPill.getLayoutParams();
-                lp.width = Math.round(startWidth + (targetWidth - startWidth) * t);
-                lp.leftMargin = Math.round(startLeft + (targetLeft - startLeft) * t);
-                focusPill.setLayoutParams(lp);
+                focusPill.setTranslationX((targetLeft - startLeft) * t);
+                focusPill.setScaleX((startWidth + (targetWidth - startWidth) * t) / (float) layoutWidth);
             }
+        });
+        anim.addListener(new AnimatorListenerAdapter() {
+            private void normalize() {
+                FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) focusPill.getLayoutParams();
+                p.width = targetWidth;
+                p.leftMargin = targetLeft;
+                focusPill.setLayoutParams(p);
+                focusPill.setScaleX(1f);
+                focusPill.setTranslationX(0f);
+            }
+            @Override public void onAnimationEnd(Animator animation) { normalize(); }
+            @Override public void onAnimationCancel(Animator animation) { normalize(); }
         });
         pillAnimator = anim;
         anim.start();

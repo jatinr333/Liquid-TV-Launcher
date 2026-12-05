@@ -194,7 +194,7 @@ public class AuroraView extends View {
 
         if (!particlesEnabled) {
             if (running && Math.abs(parallaxTarget - parallaxCurrent) > 0.5f) {
-                postInvalidateDelayed(16);
+                postInvalidateOnAnimation();
             }
             return;
         }
@@ -234,7 +234,7 @@ public class AuroraView extends View {
         canvas.restore();
         if (running && animate
                 && (particlesEnabled || Math.abs(parallaxTarget - parallaxCurrent) > 0.5f)) {
-            postInvalidateDelayed(16); // vsync-paced drift
+            postInvalidateOnAnimation(); // vsync-paced drift
         }
     }
 

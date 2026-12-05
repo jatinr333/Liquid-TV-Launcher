@@ -212,23 +212,37 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         root.addView(dimView);
 
+        // Cinematic top scrim: keeps the clock and pills readable on bright photos.
+        View topScrim = new View(this);
+        GradientDrawable topGradient = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xA6000000, 0x4D000000, 0x00000000});
+        topScrim.setBackground(topGradient);
+        FrameLayout.LayoutParams topScrimParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(260));
+        topScrimParams.gravity = Gravity.TOP;
+        root.addView(topScrim, topScrimParams);
+
         // Top bar: greeting/clock left, pill buttons right.
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.TOP);
         FrameLayout.LayoutParams topParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        topParams.setMargins(dp(48), dp(36), dp(48), 0);
+        topParams.setMargins(dp(48), dp(40), dp(48), 0);
         root.addView(topBar, topParams);
 
         LinearLayout clockCol = new LinearLayout(this);
         clockCol.setOrientation(LinearLayout.VERTICAL);
-        greetingTv = makeText(19, Color.parseColor("#B9D2F2"), false);
-        clockTv = makeText(54, Color.WHITE, false);
+        greetingTv = makeText(15, Color.parseColor("#C9DCF6"), false);
+        clockTv = makeText(46, Color.WHITE, false);
         clockTv.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        dateTv = makeText(16, Color.parseColor("#D7E6FA"), false);
+        clockTv.setShadowLayer(dp(8), 0, dp(2), 0x66000000);
+        dateTv = makeText(13, Color.parseColor("#B7CBE6"), false);
         greetingTv.setAllCaps(true);
         dateTv.setAllCaps(true);
+        greetingTv.setLetterSpacing(0.18f);
+        dateTv.setLetterSpacing(0.14f);
         clockCol.addView(greetingTv);
         clockCol.addView(clockTv);
         clockCol.addView(dateTv);
@@ -273,21 +287,21 @@ public class MainActivity extends Activity {
         hudDockWrap = dockWrap;
         root.addView(dockWrap, dockParams);
 
-        hudHint = makeText(13, Color.parseColor("#AFC9EC"), false);
-        hudHint.setText("Hold OK on a card to pin/unpin  ·  MENU opens Settings");
+        hudHint = makeText(11, Color.parseColor("#8FA9C9"), false);
+        hudHint.setText("Hold OK to pin  ·  MENU for Settings");
         FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hintParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
-        hintParams.setMargins(dp(56), 0, 0, dp(216));
+        hintParams.setMargins(dp(56), 0, 0, dp(212));
         root.addView(hudHint, hintParams);
 
-        photoCaptionTv = makeText(14, Color.WHITE, false);
-        photoCaptionTv.setPadding(dp(14), dp(7), dp(14), dp(7));
+        photoCaptionTv = makeText(13, Color.WHITE, false);
+        photoCaptionTv.setPadding(dp(14), dp(6), dp(14), dp(6));
         photoCaptionTv.setBackground(labelBackground());
         FrameLayout.LayoutParams capParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         capParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
-        capParams.setMargins(dp(56), 0, 0, dp(252));
+        capParams.setMargins(dp(56), 0, 0, dp(244));
         photoCaptionTv.setLayoutParams(capParams);
         photoCaptionTv.setVisibility(View.GONE);
         root.addView(photoCaptionTv);
@@ -341,16 +355,16 @@ public class MainActivity extends Activity {
     private TextView makePill(String label, int iconRes, View.OnClickListener click) {
         TextView tv = new TextView(this);
         tv.setText(label);
-        tv.setTextSize(16);
+        tv.setTextSize(15);
         tv.setTextColor(Color.WHITE);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(22), dp(10), dp(22), dp(10));
+        tv.setPadding(dp(18), dp(9), dp(18), dp(9));
         try {
             android.graphics.drawable.Drawable icon = getResources().getDrawable(iconRes, null);
             if (icon != null) {
                 icon.setTint(Color.WHITE);
                 tv.setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null);
-                tv.setCompoundDrawablePadding(dp(8));
+                tv.setCompoundDrawablePadding(dp(7));
             }
         } catch (Exception ignored) {
         }
@@ -358,7 +372,7 @@ public class MainActivity extends Activity {
         tv.setBackground(pillSelector());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(6), 0, dp(6), 0);
+        lp.setMargins(dp(5), 0, dp(5), 0);
         tv.setLayoutParams(lp);
         tv.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -371,9 +385,9 @@ public class MainActivity extends Activity {
                 if (hasFocus) {
                     playTick();
                 }
-                v.animate().scaleX(hasFocus ? 1.10f : 1f)
-                        .scaleY(hasFocus ? 1.10f : 1f).setDuration(180)
-                        .setInterpolator(new OvershootInterpolator(1.2f)).start();
+                v.animate().scaleX(hasFocus ? 1.06f : 1f)
+                        .scaleY(hasFocus ? 1.06f : 1f).setDuration(160)
+                        .setInterpolator(new OvershootInterpolator(1.1f)).start();
             }
         });
         return tv;
@@ -411,18 +425,18 @@ public class MainActivity extends Activity {
     }
 
     private StateListDrawable pillSelector() {
-        GradientDrawable focusFace = rounded(0x33FFFFFF, Color.parseColor("#E6FFFFFF"), 2, 24);
-        GradientDrawable focusBase = rounded(Color.parseColor("#990A1826"), 0x00000000, 0, 24);
+        GradientDrawable focusFace = rounded(0x33FFFFFF, Color.parseColor("#D9FFFFFF"), 1, 24);
+        GradientDrawable focusBase = rounded(Color.parseColor("#CC0A1826"), 0x00000000, 0, 24);
         LayerDrawable focused = new LayerDrawable(new Drawable[]{focusBase, focusFace});
         StateListDrawable s = new StateListDrawable();
         s.addState(new int[]{android.R.attr.state_focused}, focused);
         s.addState(new int[]{},
-                rounded(Color.parseColor("#990A1826"), Color.parseColor("#33FFFFFF"), 1, 24));
+                rounded(Color.parseColor("#B30A1826"), Color.parseColor("#26FFFFFF"), 1, 24));
         return s;
     }
 
     private GradientDrawable panelDrawable() {
-        return rounded(Color.parseColor("#F20C1B31"), Color.parseColor("#334D7C"), 1, 24);
+        return rounded(Color.parseColor("#FA0C1B31"), Color.parseColor("#264D7C"), 1, 24);
     }
 
     /** Dark pill behind card labels so names stay readable over bright photos. */
@@ -658,6 +672,18 @@ public class MainActivity extends Activity {
                 dockApps.add(drawerApps.get(i));
             }
         }
+        // App selector shelf: pinned apps first, then every remaining installed
+        // app, so the row always overflows and scrolls instead of stopping at
+        // the handful of pins that happen to fit on screen.
+        Set<String> onShelf = new HashSet<>();
+        for (AppItem item : dockApps) {
+            onShelf.add(item.pkg);
+        }
+        for (AppItem item : drawerApps) {
+            if (item != null && !hidden.contains(item.pkg) && onShelf.add(item.pkg)) {
+                dockApps.add(item);
+            }
+        }
     }
 
     private void togglePin(final AppItem item) {
@@ -665,10 +691,10 @@ public class MainActivity extends Activity {
         List<String> pins = pinnedOrder();
         if (pins.contains(item.pkg)) {
             pins.remove(item.pkg);
-            toast("Removed " + item.label + " from dock");
+            toast("Unpinned " + item.label + " (still in the app row)");
         } else {
             pins.add(0, item.pkg);
-            toast("Pinned " + item.label + " to dock");
+            toast("Pinned " + item.label + " to the front");
         }
         prefs.edit().putString(KEY_PINNED, TextUtils.join(",", pins)).apply();
         rebuildDockApps();
@@ -715,7 +741,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(196), dp(110));
             lp.setMargins(dp(10), 0, dp(10), 0);
             card.setLayoutParams(lp);
-            card.setBackground(rounded(Color.parseColor("#C20F2033"), Color.parseColor("#33000000"), 1, 20));
+            card.setBackground(rounded(Color.parseColor("#B30B1A2E"), Color.parseColor("#1FFFFFFF"), 1, 22));
             card.setElevation(dp(2));
             try {
                 card.setOutlineSpotShadowColor(Color.parseColor("#66B3FF"));
@@ -734,7 +760,7 @@ public class MainActivity extends Activity {
             card.addView(art, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            final TextView label = makeText(13, Color.WHITE, true);
+            final TextView label = makeText(12, Color.WHITE, true);
             label.setText(item.label);
             label.setGravity(Gravity.CENTER_HORIZONTAL);
             label.setMaxLines(1);
@@ -742,32 +768,11 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams labelParams = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             labelParams.gravity = Gravity.BOTTOM;
-            labelParams.setMargins(dp(10), 0, dp(10), dp(10));
+            labelParams.setMargins(dp(10), 0, dp(10), dp(9));
             label.setLayoutParams(labelParams);
             label.setVisibility(labelsAlways ? View.VISIBLE : View.INVISIBLE);
             label.setBackground(labelsAlways ? labelBackground() : null);
             card.addView(label);
-
-            final TextView pinHint = makeText(11, Color.parseColor("#AFC9EC"), false);
-            pinHint.setText("Hold OK to unpin");
-            pinHint.setGravity(Gravity.CENTER_HORIZONTAL);
-            pinHint.setBackground(labelBackground());
-            pinHint.setVisibility(View.INVISIBLE);
-            FrameLayout.LayoutParams pinParams = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            pinParams.gravity = Gravity.BOTTOM;
-            pinParams.setMargins(dp(10), 0, dp(10), dp(34));
-            pinHint.setLayoutParams(pinParams);
-            card.addView(pinHint);
-
-            final View specular = new View(this);
-            specular.setBackgroundColor(Color.argb(140, 255, 255, 255));
-            FrameLayout.LayoutParams specParams = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, dp(2));
-            specParams.setMargins(dp(16), dp(8), dp(16), 0);
-            specular.setLayoutParams(specParams);
-            specular.setVisibility(View.INVISIBLE);
-            card.addView(specular);
 
             final SheenView sheen = new SheenView(this);
             sheen.setLayoutParams(new FrameLayout.LayoutParams(
@@ -797,12 +802,10 @@ public class MainActivity extends Activity {
                         moveFocusPill(v);
                     }
                     v.setElevation(hasFocus ? dp(16) : dp(2));
-                    specular.setVisibility(hasFocus ? View.VISIBLE : View.INVISIBLE);
-                    pinHint.setVisibility(hasFocus ? View.VISIBLE : View.INVISIBLE);
                     v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                    v.animate().scaleX(hasFocus ? 1.16f : 1f)
-                            .scaleY(hasFocus ? 1.16f : 1f).setDuration(animMs(180))
-                            .setInterpolator(new OvershootInterpolator(1.4f))
+                    v.animate().scaleX(hasFocus ? 1.10f : 1f)
+                            .scaleY(hasFocus ? 1.10f : 1f).setDuration(animMs(180))
+                            .setInterpolator(new OvershootInterpolator(1.3f))
                             .setListener(new AnimatorListenerAdapter() {
                                 @Override public void onAnimationEnd(Animator animation) {
                                     v.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -1095,9 +1098,26 @@ public class MainActivity extends Activity {
         colParams.setMargins(dp(30), dp(40), dp(30), dp(40));
         drawerPanel.addView(col, colParams);
 
-        TextView title = makeText(24, Color.WHITE, true);
-        title.setText("All Apps   ·   OK opens   ·   hold OK pins/unpins");
-        col.addView(title);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = makeText(26, Color.WHITE, true);
+        title.setText("All Apps");
+        title.setLetterSpacing(0.02f);
+        header.addView(title, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView headerHint = makeText(12, Color.parseColor("#8FA9C9"), false);
+        headerHint.setText("Hold OK to pin");
+        headerHint.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        header.addView(headerHint);
+        col.addView(header);
+
+        View headerDivider = new View(this);
+        headerDivider.setBackgroundColor(Color.parseColor("#1FFFFFFF"));
+        LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(1));
+        dividerParams.topMargin = dp(14);
+        col.addView(headerDivider, dividerParams);
 
         drawerGrid = new GridView(this);
         drawerGrid.setNumColumns(5);
@@ -1139,26 +1159,29 @@ public class MainActivity extends Activity {
             Holder holder;
             if (convertView == null) {
                 card = new FrameLayout(MainActivity.this);
-                card.setLayoutParams(new GridView.LayoutParams(dp(272), dp(152)));
+                // 5 columns in the 780dp-wide grid area: (780 - 4*16) / 5 = 143dp.
+                // Cards must match the column width or GridView clips/overlaps them.
+                card.setLayoutParams(new GridView.LayoutParams(dp(143), dp(112)));
+                card.setBackground(cardSelector());
                 ImageView iv = new ImageView(MainActivity.this);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                iv.setPadding(dp(14), dp(12), dp(14), dp(12));
+                iv.setPadding(dp(12), dp(10), dp(12), dp(10));
                 card.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                TextView tv = makeText(14, Color.WHITE, true);
+                TextView tv = makeText(12, Color.WHITE, true);
                 tv.setGravity(Gravity.CENTER_HORIZONTAL);
                 tv.setMaxLines(1);
                 tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 FrameLayout.LayoutParams tvParams = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 tvParams.gravity = Gravity.BOTTOM;
-                tvParams.setMargins(dp(8), 0, dp(8), dp(8));
+                tvParams.setMargins(dp(6), 0, dp(6), dp(6));
                 tv.setLayoutParams(tvParams);
                 tv.setBackground(labelBackground());
                 card.addView(tv);
-                TextView badge = makeText(11, Color.parseColor("#FFD166"), true);
+                TextView badge = makeText(9, Color.parseColor("#FFD166"), true);
                 badge.setText("★ Pinned");
-                badge.setPadding(dp(8), dp(4), dp(8), dp(4));
+                badge.setPadding(dp(5), dp(2), dp(5), dp(2));
                 badge.setBackground(labelBackground());
                 FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1177,6 +1200,9 @@ public class MainActivity extends Activity {
                         if (hasFocus) {
                             playTick();
                         }
+                        v.animate().scaleX(hasFocus ? 1.06f : 1f)
+                                .scaleY(hasFocus ? 1.06f : 1f).setDuration(140)
+                                .setInterpolator(new DecelerateInterpolator()).start();
                     }
                 });
             } else {
@@ -2022,6 +2048,16 @@ public class MainActivity extends Activity {
                 && settingsPanel.getVisibility() != View.VISIBLE) {
             openSettings();
             return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+            // Nothing sits below the dock, so Down there opens the full app
+            // selector (grid with labels + pin badges).
+            View focused = getCurrentFocus();
+            if (focused != null && focused.getParent() == dockRow) {
+                playSelect();
+                openDrawer();
+                return true;
+            }
         }
         return super.onKeyDown(keyCode, event);
     }

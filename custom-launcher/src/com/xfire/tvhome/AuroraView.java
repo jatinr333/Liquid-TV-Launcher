@@ -38,6 +38,7 @@ public class AuroraView extends View {
     private float parallaxTarget;
     private float parallaxCurrent;
     private long boostUntilMs;
+    private boolean backdropEnabled = true;
 
     private final float[] pX = new float[PARTICLE_COUNT];
     private final float[] pY = new float[PARTICLE_COUNT];
@@ -77,6 +78,13 @@ public class AuroraView extends View {
 
     public void setParticlesEnabled(boolean enabled) {
         particlesEnabled = enabled;
+        invalidate();
+    }
+
+    /** When a fullscreen photo is showing, hide the opaque backdrop so only
+     *  the motes overlay the photo; restore it when no photo is present. */
+    public void setBackdropVisible(boolean visible) {
+        backdropEnabled = visible;
         invalidate();
     }
 
@@ -196,14 +204,16 @@ public class AuroraView extends View {
         if (Math.abs(parallaxTarget - parallaxCurrent) < 0.1f) {
             parallaxCurrent = parallaxTarget;
         }
-        if (bgCache != null) {
-            canvas.drawBitmap(bgCache, parallaxCurrent * 0.43f - 32f, -32f, null);
-        } else {
-            canvas.drawRect(0, 0, w, h, bgPaint);
-            for (int i = 0; i < BLOBS.length; i++) {
-                if (blobPaints[i] != null) {
-                    canvas.drawCircle(BLOBS[i][0] * w, BLOBS[i][1] * h,
-                            BLOBS[i][2] * Math.max(w, h), blobPaints[i]);
+        if (backdropEnabled) {
+            if (bgCache != null) {
+                canvas.drawBitmap(bgCache, parallaxCurrent * 0.43f - 32f, -32f, null);
+            } else {
+                canvas.drawRect(0, 0, w, h, bgPaint);
+                for (int i = 0; i < BLOBS.length; i++) {
+                    if (blobPaints[i] != null) {
+                        canvas.drawCircle(BLOBS[i][0] * w, BLOBS[i][1] * h,
+                                BLOBS[i][2] * Math.max(w, h), blobPaints[i]);
+                    }
                 }
             }
         }

@@ -195,7 +195,7 @@ public class MainActivity extends Activity {
         aurora = new AuroraView(this);
         aurora.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(aurora);
+        // Added above the photo views below, so motes overlay photos (backdrop auto-hides).
 
         photoA = makePhotoView();
         photoB = makePhotoView();
@@ -203,6 +203,7 @@ public class MainActivity extends Activity {
         root.addView(photoB);
         photoA.setAlpha(0f);
         photoB.setAlpha(0f);
+        root.addView(aurora);
 
         dimView = new View(this);
         dimView.setBackgroundColor(Color.BLACK);
@@ -262,7 +263,7 @@ public class MainActivity extends Activity {
         // Bottom dock.
         FrameLayout dockWrap = new FrameLayout(this);
         FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(250));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(170));
         dockParams.gravity = Gravity.BOTTOM;
         dockParams.setMargins(0, 0, 0, dp(34));
         dockScrimGradient = new GradientDrawable(
@@ -277,7 +278,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hintParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
-        hintParams.setMargins(dp(56), 0, 0, dp(296));
+        hintParams.setMargins(dp(56), 0, 0, dp(216));
         root.addView(hudHint, hintParams);
 
         photoCaptionTv = makeText(14, Color.WHITE, false);
@@ -286,7 +287,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams capParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         capParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
-        capParams.setMargins(dp(56), 0, 0, dp(332));
+        capParams.setMargins(dp(56), 0, 0, dp(252));
         photoCaptionTv.setLayoutParams(capParams);
         photoCaptionTv.setVisibility(View.GONE);
         root.addView(photoCaptionTv);
@@ -304,8 +305,8 @@ public class MainActivity extends Activity {
         focusPill = new View(this);
         focusPill.setBackground(focusedCardDrawable());
         focusPill.setVisibility(View.INVISIBLE);
-        FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(0, dp(180));
-        pillParams.topMargin = dp(35);
+        FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(0, dp(122));
+        pillParams.topMargin = dp(64);
         focusPill.setLayoutParams(pillParams);
         dockWrap.addView(focusPill);
 
@@ -711,7 +712,7 @@ public class MainActivity extends Activity {
         for (int idx = 0; idx < dockApps.size(); idx++) {
             final AppItem item = dockApps.get(idx);
             FrameLayout card = new FrameLayout(this);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(300), dp(168));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(196), dp(110));
             lp.setMargins(dp(10), 0, dp(10), 0);
             card.setLayoutParams(lp);
             card.setBackground(rounded(Color.parseColor("#C20F2033"), Color.parseColor("#33000000"), 1, 20));
@@ -726,14 +727,14 @@ public class MainActivity extends Activity {
             ensureArt(item);
             ImageView art = new ImageView(this);
             art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            art.setPadding(dp(16), dp(14), dp(16), dp(14));
+            art.setPadding(dp(10), dp(8), dp(10), dp(8));
             if (item.art != null) {
                 art.setImageDrawable(item.art);
             }
             card.addView(art, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            final TextView label = makeText(15, Color.WHITE, true);
+            final TextView label = makeText(13, Color.WHITE, true);
             label.setText(item.label);
             label.setGravity(Gravity.CENTER_HORIZONTAL);
             label.setMaxLines(1);
@@ -755,7 +756,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams pinParams = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             pinParams.gravity = Gravity.BOTTOM;
-            pinParams.setMargins(dp(10), 0, dp(10), dp(40));
+            pinParams.setMargins(dp(10), 0, dp(10), dp(34));
             pinHint.setLayoutParams(pinParams);
             card.addView(pinHint);
 
@@ -849,6 +850,8 @@ public class MainActivity extends Activity {
         int finalScroll = Math.max(0, Math.min(card.getLeft() - dp(48), maxScroll));
         final int targetLeft = card.getLeft() - finalScroll - dp(6);
         final int targetWidth = card.getWidth() + dp(12);
+        final int targetTop = card.getTop() - dp(6);
+        final int targetHeight = card.getHeight() + dp(12);
         if (pillAnimator != null) {
             pillAnimator.cancel(); // listener normalizes layout to the old target
             pillAnimator = null;
@@ -875,6 +878,8 @@ public class MainActivity extends Activity {
         final int layoutWidth = Math.max(startWidth, targetWidth);
         lp.width = layoutWidth;
         lp.leftMargin = startLeft;
+        lp.height = targetHeight;
+        lp.topMargin = targetTop;
         focusPill.setLayoutParams(lp);
         focusPill.setPivotX(0f);
         focusPill.setScaleX(layoutWidth == 0 ? 1f : startWidth / (float) layoutWidth);
@@ -896,6 +901,8 @@ public class MainActivity extends Activity {
                 FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) focusPill.getLayoutParams();
                 p.width = targetWidth;
                 p.leftMargin = targetLeft;
+                p.height = targetHeight;
+                p.topMargin = targetTop;
                 focusPill.setLayoutParams(p);
                 focusPill.setScaleX(1f);
                 focusPill.setTranslationX(0f);
@@ -1662,6 +1669,9 @@ public class MainActivity extends Activity {
                             photoLoading = false;
                             photoA.setAlpha(0f);
                             photoB.setAlpha(0f);
+                            if (aurora != null) {
+                                aurora.setBackdropVisible(true);
+                            }
                             photoShown = false;
                         }
                     });
@@ -1685,6 +1695,9 @@ public class MainActivity extends Activity {
     }
 
     private void applyPhotoBitmap(Bitmap bmp, int accent, String caption) {
+        if (aurora != null) {
+            aurora.setBackdropVisible(false); // motes only, over the photo
+        }
         showingB = !showingB;
         ImageView incoming = showingB ? photoB : photoA;
         ImageView outgoing = showingB ? photoA : photoB;

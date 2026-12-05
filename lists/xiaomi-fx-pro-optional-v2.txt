@@ -1,0 +1,30 @@
+# OPTIONAL extra debloat for Xiaomi Fire TV FX Pro (AFTNE4E43F / ginzaeu),
+# Fire OS 8.1.8.5. NOT part of the tested 38-package default list.
+#
+# Evidence (checked 2026-12-05):
+# - com.amazon.tigris, com.amazon.shoptv.firetv.client, com.amazon.logan,
+#   com.amazon.tv.fw.metrics, com.amazon.client.metrics, com.amazon.tv.csapp:
+#   FireFrame "safe" group, verified on Fire OS 8.1.5.8 (AFTMA08C15) by
+#   component/permission review + idle network watching (dyascj/FireFrame).
+# - com.amazon.connectivitydiag, com.amazon.recess, printing services:
+#   jannikloehr/debloatfiretv "safe" verdicts on Fire TV 2-Series, Fire OS 7.7.1.7.
+# - com.amazon.dpcclient: also in the Fire OS 7 Xiaomi F2 verified-off comments.
+#
+# Apply ONLY after the default list, optionally, and check the TV after:
+#   powershell -ExecutionPolicy Bypass -File .\scripts\debloat.ps1 -DryRun -ListFile .\lists\xiaomi-fx-pro-optional-v2.txt
+#   powershell -ExecutionPolicy Bypass -File .\scripts\debloat.ps1 -Apply  -ListFile .\lists\xiaomi-fx-pro-optional-v2.txt
+# Undo: same script with -Restore (it appends to state\disabled.txt).
+# Fire OS may refuse some as protected; the script reports and skips those.
+# Packages not present on your set are skipped automatically.
+
+com.amazon.tigris                        # Subscription Central upsells
+com.amazon.shoptv.firetv.client          # Shop on Fire TV (paired client)
+com.amazon.logan                         # log upload agent
+com.amazon.tv.fw.metrics                 # framework metrics
+com.amazon.client.metrics                # usage metrics (distinct from .api in main list)
+com.amazon.tv.csapp                      # help videos (may be refused as protected)
+com.amazon.connectivitydiag              # network diagnostics pings
+com.amazon.recess                        # casual games hub
+com.amazon.dpcclient                     # device personalization / ad profiles
+com.android.printspooler                 # printing (unused on a TV)
+com.android.bips                         # built-in print service

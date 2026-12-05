@@ -1,0 +1,27 @@
+# Toolchains / Android SDK / emulator (re-downloadable, ~21 GB)
+tools/
+downloads/
+
+# Local device state (TV IP, logs, settings backups)
+state/
+
+# Local config containing your TV's IP - template: tv.conf.example.ps1
+tv.conf.ps1
+
+# Build artifacts and generated test photos
+custom-launcher/build/
+custom-launcher/out/
+custom-launcher/test-photos/
+
+# Personal photos - never commit family photos
+photos/*.jpg
+photos/*.jpeg
+photos/*.png
+photos/*.webp
+photos/*.heic
+
+# OS / editor noise
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/

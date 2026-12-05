@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Leanback banner (320x180): deep PS-style blue gradient. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <gradient
+        android:startColor="#123A6B"
+        android:centerColor="#0B1E3A"
+        android:endColor="#04070F"
+        android:angle="315"
+        android:type="linear" />
+    <size android:width="320dp" android:height="180dp" />
+</shape>

@@ -1,0 +1,210 @@
+# Fire TV "Family Photo" Launcher + Debloat
+
+Local toolkit for a **Xiaomi QLED TV FX Pro 43" (Fire TV Edition, Fire OS 8)**.
+It does two things, both reversible:
+
+1. **Debloat** — disables Amazon's ad / tracking / telemetry / shopping packages with
+   `pm disable-user --user 0` (nothing is uninstalled or deleted).
+2. **Custom launcher** — installs [Homestead](https://github.com/Sarg338/Homestead),
+   a signed, ad-free home screen that takes over the Home button and can use **your own
+   family photo as its background**. Optional Windows scheduled task rotates through a
+   folder of photos like a slideshow.
+
+All commands are run from **Windows PowerShell** in this folder.
+
+---
+
+## Before you start (on the TV)
+
+1. **Settings → Device & Software → About** → highlight the device name and press
+   Select/OK **7 times**. Developer options appears.
+2. **Developer options → ADB debugging: ON**.
+3. Note the TV's **IP address** (About → Network, or your router's device list).
+4. The PC and TV must be on the **same Wi‑Fi/network**.
+5. When the PC first connects, accept the **"Allow USB debugging?"** prompt on the TV
+   (tick "Always allow from this computer" if offered).
+
+> Xiaomi Fire TVs often stop ADB listening after a reboot. If a later command says
+> "device offline", toggle **ADB debugging off and on again** on the TV and re-run
+> `scripts\connect.ps1`.
+
+---
+
+## One-time setup on this PC
+
+1. Copy **`tv.conf.example.ps1`** to **`tv.conf.ps1`**, then set `TV_HOST` to
+   your TV's IP (e.g. `192.168.1.50`). (`tv.conf.ps1` is git-ignored so your
+   real TV IP is never committed.)
+2. Put a few family photos (JPEG/PNG) into the **`photos\`** folder. They can be any
+   size; Homestead crops them to fill the screen.
+
+Then, from this folder, in PowerShell:
+
+```powershell
+# 1. Download Google's ADB (platform-tools) — no Java/SDK needed
+powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap-adb.ps1
+
+# 2. Connect and identify the TV (writes state\device.json)
+powershell -ExecutionPolicy Bypass -File .\scripts\connect.ps1
+
+# 3. Save a package inventory for reference / troubleshooting
+powershell -ExecutionPolicy Bypass -File .\scripts\inventory.ps1
+
+# 4. See exactly what the debloat would do, then apply it
+powershell -ExecutionPolicy Bypass -File .\scripts\debloat.ps1 -DryRun
+powershell -ExecutionPolicy Bypass -File .\scripts\debloat.ps1 -Apply
+
+# 5. Install the launcher and turn on the Home-button redirect
+powershell -ExecutionPolicy Bypass -File .\scripts\install-launcher.ps1
+
+# 6. Send a family photo to the launcher background
+powershell -ExecutionPolicy Bypass -File .\scripts\photos.ps1 -List
+powershell -ExecutionPolicy Bypass -File .\scripts\photos.ps1
+
+# 7. OPTIONAL: rotate through all photos in photos\ every 10 minutes
+powershell -ExecutionPolicy Bypass -File .\scripts\schedule.ps1 -Minutes 10
+```
+
+Finally, on the TV press **Home**. Homestead should appear. Go to
+**Settings → Background → Photo** once to select the photo as the background
+(the rotation script only replaces the picture; that one selection makes it show).
+
+---
+
+## Commands reference
+
+| Script | What it does |
+|---|---|
+| `bootstrap-adb.ps1` | Downloads `tools\platform-tools\adb.exe` from Google and verifies it. |
+| `connect.ps1` | Connects over Wi-Fi, prints model / Fire OS version, saves `state\device.json`. |
+| `inventory.ps1` | Saves system/user/disabled package lists under `state\`. |
+| `debloat.ps1 -DryRun` | Shows what would be disabled. **Default mode — no changes.** |
+| `debloat.ps1 -Apply` | Disables the tested packages, logging each to `state\disabled.txt`. |
+| `debloat.ps1 -Restore` | Re-enables everything logged in `state\disabled.txt`. |
+| `install-launcher.ps1` | Downloads + SHA256-verifies Homestead, installs it, enables the Home redirect. |
+| `photos.ps1 -List` | Lists photos found in `photos\`. |
+| `photos.ps1` | Sends the first photo to the TV as the launcher background. |
+| `photos.ps1 -Rotate` | Sends the next photo (used by the scheduler). |
+| `schedule.ps1 -Minutes N` | Registers a Windows task that runs `photos.ps1 -Rotate` every N minutes. |
+| `schedule.ps1 -Uninstall` | Removes that scheduled task. |
+| `restore.ps1` | Undo: re-enable packages, restore accessibility, remove background. Add `-UninstallLauncher` and/or `-RemoveSchedule`. |
+
+---
+
+## Safety notes
+
+- **Never-touch guard:** `lists\never-touch.txt` is checked before any package is
+  disabled. Amazon's launcher, Settings, keyboard, Appstore, Live TV / HDMI inputs,
+  Alexa, OTA and WebView are refused even if someone adds them to the debloat list.
+- The default list in `lists\xiaomi-fx-pro-debloat.txt` is the tested 38-package list
+  for Xiaomi Fire TV `AFTNE4E43F` / Fire OS 8.1.8.5 (codename `ginzaeu`), sourced from
+  [CleanYourTV](https://github.com/Gathin23/cleanyourtv) (MIT). It deliberately keeps
+  Alexa, casting, Prime Video, **Amazon Photos**, Kids, Live TV, OTA and the Appstore.
+  If `connect.ps1` reports a different model (e.g. `AFTMA2857F`, Fire OS 7), use the
+  alternative list instead:
+  `debloat.ps1 -DryRun -ListFile .\lists\xiaomi-f2-fire-tv-debloat.txt`.
+- Fire OS protects some packages (`pm disable-user` refuses them). Those are reported
+  and skipped; nothing is "half-disabled".
+- **Fire OS updates can re-enable packages and reset the Home redirect.** Re-run
+  `connect.ps1`, `debloat.ps1 -Apply` and `install-launcher.ps1` after an update.
+  With ADB debugging left on, Homestead's own "Re-apply after reboot" can also do
+  this from the TV.
+- To give the Home button back to Amazon: on the TV open Homestead →
+  **Settings → Setup → Turn off the Home button**, or run `restore.ps1 -UninstallLauncher`.
+- A factory reset always restores everything.
+
+---
+
+## Your built custom launcher: FamilyHub
+
+`custom-launcher\` contains a launcher **built for this TV** (Xiaomi FX Pro 43,
+Fire OS 8 / Android 11, 32-bit, 2 GB RAM): plain Java + Android framework only,
+no Gradle, no AndroidX, no network permission, ~30 KB APK.
+
+- PS5-inspired animated aurora background with 150 drifting motes in
+  near/far depth layers (Canvas, respects the system "animations off"
+  setting), large dock cards that expand with a blue focus glow over a
+  bottom scrim, clock/greeting/date, and synthesized PS-style UI sounds
+  (tick on focus, select on open, back on close) played through the media
+  stream so the TV remote volume controls them — toggle in Settings.
+  App/photo loading and audio run off the main thread, and the aurora
+  backdrop is pre-rendered once per screen size, so navigation stays
+  responsive on 2 GB hardware.
+- **Fire TV options** pill: HDMI input picker/player (own TvView, like
+  other Fire TV launchers), Live TV, Fire TV Settings, Amazon Home and
+  device info shortcuts tuned for Fire TV Edition sets.
+- Family-photo slideshow: photos in `/sdcard/Pictures/FamilyHub/` crossfade
+  every 30 sec / 1 min / 5 min / 1 hour (Settings pill, or **Menu** on the remote).
+- Dock defaults to Netflix/YouTube/Prime Video/Disney+/Spotify/Apple TV when
+  installed; hold **OK** on any app in **All Apps** to pin it, hold **OK** on a
+  dock card to unpin. **All Apps**, **Next Photo** and **Settings** pills top-right.
+- Declares HOME + LEANBACK_LAUNCHER, so FireStick Fixer (verified APK in
+  `downloads\`) can use it as its Home-button target on Fire OS 8.
+
+Build and install:
+
+```powershell
+# one-time portable toolchain (~600 MB: JDK 21 + Android SDK into tools\)
+powershell -ExecutionPolicy Bypass -File .\scripts\setup-toolchain.ps1
+
+# build custom-launcher\out\familyhub.apk (aapt2 + javac + d8 + zipalign + sign)
+powershell -ExecutionPolicy Bypass -File .\custom-launcher\build.ps1
+
+# install FamilyHub + FireStick Fixer, then pick FamilyHub as the Fixer target on the TV
+powershell -ExecutionPolicy Bypass -File .\scripts\install-custom-launcher.ps1
+
+# push photos from the photos\ folder to the TV
+powershell -ExecutionPolicy Bypass -File .\scripts\push-photos.ps1
+```
+
+Edit the Java in `custom-launcher\src\com\familyhub\tvhome\` (`MainActivity`,
+`AuroraView`) and re-run `build.ps1` — updates install over the old APK with the
+same local signing key (`tools\familyhub-debug.keystore`, keep it: a different
+key cannot update in place; back it up).
+
+> Homestead (the original scripted option) is still available via
+> `scripts\install-launcher.ps1`. Pick **one** Home-button redirect at a time.
+
+### Emulator screenshots
+
+`scripts\emulator-shots.ps1` boots an **Android TV API 30 (x86)** AVD — the
+same Android version/bitness as the FX Pro — installs FamilyHub with three
+test photos, drives it with D-pad keyevents (focus glow, Menu settings,
+option cycling, All Apps) and saves PNGs to `custom-launcher\screenshots\`,
+plus crash + memory checks. Prerequisites: the emulator + TV image from
+`scripts\setup-toolchain.ps1` notes below, and Google's AEHD hypervisor
+driver (`accel-check` must report usable — install via
+`tools\aehd\silent_install.bat` from an admin prompt if needed). First boot
+on a slow CPU can take several minutes; later boots use the saved snapshot.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\emulator-shots.ps1
+```
+
+### Latest tweaks for this TV (optional)
+
+Checked 2026‑12‑05 against current upstream sources. The tested 38-package
+list for `AFTNE4E43F` is unchanged upstream. Additionally available:
+
+- **Optional extra debloat** (`lists\xiaomi-fx-pro-optional-v2.txt`) — 11 more
+  packages verified on other Fire OS 8.1.5.8 / 7.7.1.7 devices (FireFrame +
+  debloatfiretv research: `tigris`, paired shopping client, `logan`,
+  `fw.metrics`, `connectivitydiag`, `recess`, printing…). Untested on this
+  exact model, so it is **not** in the default list:
+  `debloat.ps1 -DryRun -ListFile .\lists\xiaomi-fx-pro-optional-v2.txt`
+- **Settings tweaks** (`scripts\tweaks.ps1`, backs up previous values first):
+  featured-content autoplay off, animation scales 0.5×, and optional
+  `-PrivateDns` (AdGuard system-wide ad/tracker blocking):
+  `tweaks.ps1` (preview) · `tweaks.ps1 -Apply` · `tweaks.ps1 -Restore`
+
+Manual FX Pro tips: Filmmaker mode for movies, Game mode + motion smoothing
+(MEMC) off for lowest input lag, and re-toggle ADB debugging after every
+reboot (Xiaomi sets stop network ADB until you do).
+
+---
+
+## Why not just a screensaver?
+
+Amazon Photos can show family photos whenever the TV is idle
+(**Settings → Display & Sounds → Screensaver → Amazon Photos → your album**) with no
+ADB at all. This toolkit keeps that working and adds an ad-free home screen on top.

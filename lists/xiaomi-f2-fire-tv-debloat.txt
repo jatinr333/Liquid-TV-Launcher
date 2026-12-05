@@ -1,0 +1,54 @@
+# ALTERNATE LIST - only if connect.ps1 reports a different model.
+#
+# Xiaomi F2 Fire TV (AFTMA2857F / codename shine), Fire OS 7.7.1.7 / Android 9,
+# and Xiaomi TV F Pro 32 (2026) (L32MB-FPEU) on the same platform. Tested across
+# multiple reboots: Live TV, HDMI, Composite, casting and apps kept working.
+# Source: https://github.com/Gathin23/cleanyourtv (MIT), examples/xiaomi-f2-fire-tv-aftma2857f
+#
+# Use instead of the default list ONLY if your model is not AFTNE4E43F:
+#   powershell -ExecutionPolicy Bypass -File .\scripts\debloat.ps1 -DryRun -ListFile .\lists\xiaomi-f2-fire-tv-debloat.txt
+#   powershell -ExecutionPolicy Bypass -File .\scripts\debloat.ps1 -Apply  -ListFile .\lists\xiaomi-f2-fire-tv-debloat.txt
+#
+# Everything is DISABLED for user 0, never uninstalled.
+
+# Telemetry and analytics
+com.amazon.tv.acr
+com.miui.tv.analytics
+com.amazon.client.metrics.api
+com.amazon.tv.fw.metrics
+com.amazon.wirelessmetrics.service
+com.amazon.perfcollection
+com.amazon.perfc
+com.amazon.dp.logger
+com.amazon.ceviche
+com.amazon.tv.developer.dataservice
+com.amazon.wifilocker
+com.amazon.neo.minerva.logcat
+
+# Ads, promotions and content rows
+com.amazon.kso.blackbird
+com.amazon.sneakpeek
+com.amazon.hybridadidservice
+com.amazon.hedwig
+com.amazon.franktvinput
+com.amazon.tv.easyupgrade
+com.amazon.shoptv.client
+com.amazon.livedeviceservice
+com.amazon.gamehub
+com.amazon.minitv.android.app
+com.amazon.privacypassservice
+com.amazon.providers.contentsupport
+com.amazon.systemnotices
+com.amazon.uxnotification
+com.amazon.tv.democontent.provider
+
+# Preloaded extras
+com.amazon.tmm.tutorial
+com.amazon.storm.lightning.tutorial
+com.amazon.tahoe
+com.amazon.cloud9
+com.amazon.tv.website_launcher
+com.amazon.ods.kindleconnect
+com.amazon.whisperjoin.middleware.np
+com.amazon.tv.ffsprovisioneeclient
+com.amazon.wha.mediabrowserservice

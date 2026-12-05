@@ -1,0 +1,38 @@
+# Refused by scripts\debloat.ps1, even if listed elsewhere.
+# Patterns use PowerShell -like syntax (* and ? are wildcards).
+
+# The protected core of Fire OS
+com.amazon.tv.launcher
+com.amazon.tv.settings*
+com.amazon.tv.oobe
+com.amazon.venezia
+com.amazon.tv.ime
+com.android.webview
+com.google.android.webview
+com.amazon.webview.chromium
+*webview*
+
+# Inputs, Live TV and casting (needed for HDMI and remote control)
+com.amazon.tv.livetv
+com.droidlogic.tvinput*
+com.amazon.cast.sink
+com.amazon.whisperplay*
+com.amazon.tv.inputpreference*
+com.amazon.tv.externalinputservices
+
+# Alexa, account, security and firmware updates
+*alexa*
+com.amazon.vizzini*
+com.amazon.aria
+com.ivona.*
+*ota*
+com.amazon.tv.forcedotaupdater*
+com.amazon.device.metrics
+com.amazon.device.logmanager
+com.amazon.device.crashmanager
+com.amazon.diode
+com.fireos.usagestats.proxy
+com.amazon.ftvads.deeplinking
+
+# Keep family photos working (Amazon Photos is the built-in fallback)
+com.amazon.bueller.photos

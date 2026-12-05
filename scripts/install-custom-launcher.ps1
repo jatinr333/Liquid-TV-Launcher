@@ -17,40 +17,42 @@ $install = Invoke-Adb -Command @('install', '-r', $apk)
 if ($install.Code -ne 0 -or $install.Text -notmatch 'Success') { throw "Xfire install failed: $($install.Text)" }
 Add-Log 'Installed Xfire custom launcher'
 Invoke-Adb -Command @('shell', 'pm', 'grant', $pkg, 'android.permission.READ_EXTERNAL_STORAGE') -Quiet | Out-Null
-Write-Host 'Granted photo-folder read access.' -ForegroundColor Green
+Invoke-Adb -Command @('shell', 'pm', 'grant', $pkg, 'android.permission.WRITE_SECURE_SETTINGS') -Quiet | Out-Null
+Write-Host 'Granted photo access and the secure-settings self-heal permission.' -ForegroundColor Green
 
-Show-Heading 'Install FireStick Fixer (Home-button redirect)'
-$fixerApk = Join-Path $script:DownloadDir 'firestick-fixer.apk'
-if (-not (Test-Path -LiteralPath $fixerApk)) {
-    Write-Host 'Downloading FireStick Fixer...'
-    Invoke-WebRequest -Uri 'https://github.com/Hornet34/firestick-fixer/releases/latest/download/firestick-fixer.apk' -OutFile $fixerApk -UseBasicParsing
+# Home button, in order of preference:
+#  - Android TV / Fire OS 6 honor set-home-activity.
+#  - Fire OS 8 ignores it and always runs Amazon's launcher first, so enable
+#    Xfire's accessibility redirect, which brings Xfire back on top.
+Invoke-Adb -Command @('shell', 'cmd', 'package', 'set-home-activity', '--user', '0', "$pkg/.MainActivity") -Quiet | Out-Null
+
+$svc = "$pkg/.HomeKeyService"
+$current = (Invoke-Adb -Command @('shell', 'settings', 'get', 'secure', 'enabled_accessibility_services') -Quiet).Text.Trim()
+if ($current -eq 'null' -or [string]::IsNullOrWhiteSpace($current)) {
+    $newServices = $svc
+} elseif ($current -like "*$svc*") {
+    $newServices = $current
+} else {
+    $newServices = "$current`:$svc"
 }
-$expected = 'f94d14b14d1eac0f7c75f6fcb108438a855749fdb503c99bfe1078521db9d9b6'
-$actual = (Get-FileHash -LiteralPath $fixerApk -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($actual -ne $expected) { throw "FireStick Fixer SHA256 mismatch (got $actual). Refusing to install." }
-Write-Host 'FireStick Fixer SHA256 verified.' -ForegroundColor Green
+Invoke-Adb -Command @('shell', 'settings', 'put', 'secure', 'enabled_accessibility_services', $newServices) -Quiet | Out-Null
+Invoke-Adb -Command @('shell', 'settings', 'put', 'secure', 'accessibility_enabled', '1') -Quiet | Out-Null
+Add-Log 'Enabled Xfire Home-button redirect'
 
-$fixerInstall = Invoke-Adb -Command @('install', '-r', $fixerApk)
-if ($fixerInstall.Code -ne 0 -or $fixerInstall.Text -notmatch 'Success') { throw "FireStick Fixer install failed: $($fixerInstall.Text)" }
-$fixerPkg = 'io.github.hatim.firestickfixer'
-Invoke-Adb -Command @('shell', 'pm', 'grant', $fixerPkg, 'android.permission.WRITE_SECURE_SETTINGS') -Quiet | Out-Null
-Invoke-Adb -Command @('shell', 'pm', 'grant', $fixerPkg, 'android.permission.READ_LOGS') -Quiet | Out-Null
-Add-Log 'Installed FireStick Fixer and granted setup permissions'
-
-# Open FireStick Fixer so its target can be picked on the TV.
-$resolved = Invoke-Adb -Command @('shell', 'cmd', 'package', 'resolve-activity', '--brief', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER', $fixerPkg) -Quiet
-$component = (($resolved.Text -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ -match '/' } | Select-Object -Last 1)
-if ($component) {
-    Invoke-Adb -Command @('shell', 'am', 'start', '-n', $component) -Quiet | Out-Null
-}
+# Launch once so the app can re-arm itself after future APK updates.
+Invoke-Adb -Command @('shell', 'am', 'start', '-n', "$pkg/.MainActivity") -Quiet | Out-Null
 
 Write-Host @"
 
-On the TV, in FireStick Fixer:
-  1. Turn ON  Accessibility service
-  2. Your launcher  ->  pick  Xfire
-  3. Turn ON  Launch on boot  (and wake, if offered)
-Then press Home. Long-press Home escapes back to Amazon home.
+Xfire is installed and owns the Home button.
+
+  Home                -> Xfire
+  On Fire OS 8, Amazon's launcher may flash for ~0.2s first; that is
+  Amazon's own home activity and cannot be replaced without root.
+  Hold MENU inside Xfire for Settings.
+
+If the Home redirect ever stops (e.g. after an app update), open Xfire
+once: it re-enables the accessibility service itself.
 
 Push family photos with:  scripts\push-photos.ps1
 Debloat separately with:  scripts\debloat.ps1 -Apply

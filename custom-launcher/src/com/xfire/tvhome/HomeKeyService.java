@@ -8,6 +8,7 @@ import android.os.SystemClock;
 import android.util.Log;
 import android.view.KeyEvent;
 import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
 
 /**
  * Opens Xfire when the remote's Home button is pressed.
@@ -19,26 +20,58 @@ import android.view.accessibility.AccessibilityEvent;
  *   settings put secure enabled_accessibility_services com.xfire.tvhome/.HomeKeyService
  *   settings put secure accessibility_enabled 1
  *
- * Fire OS 8 (Fire TV) handles HOME in the window manager before accessibility,
- * so the Amazon launcher wins the race. On a short Home press we relaunch
- * Xfire a fraction of a second later, which puts it back on top. Holding Home
- * for 700ms is the escape hatch: it leaves the Amazon launcher in front.
+ * Fire OS 8 handles HOME in the window manager before accessibility, so the
+ * Amazon launcher wins the key race. Two mechanisms cover that:
+ *  1. If a Home key does reach us, relaunch Xfire shortly after the press.
+ *  2. Launcher hijack: when the Amazon launcher window appears, bring Xfire
+ *     back on top. This is how Fire TV launcher replacements normally work.
+ * Holding Home for 700ms is the escape hatch: it leaves the Amazon launcher
+ * in front.
  */
 public class HomeKeyService extends AccessibilityService {
 
     private static final String TAG = "XfireHome";
+    private static final String AMAZON_LAUNCHER = "com.amazon.tv.launcher";
     private static final long LONG_PRESS_MS = 700;
-    private static final long RELAUNCH_DELAY_MS = 350;
+    private static final long RELAUNCH_DELAY_MS = 180;
+    private static final long HIJACK_DEBOUNCE_MS = 2000;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long homeDownAt;
     private boolean homeHeldLong;
+    private long lastLaunchAt;
 
     private final Runnable relaunch = new Runnable() {
         @Override public void run() {
-            launchXfire();
+            launchXfire("key");
         }
     };
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        Log.e(TAG, "service connected");
+        // After boot or a settings refresh the Amazon launcher may already be
+        // in front, so no window-change event will fire. Check once explicitly.
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                checkLauncherForeground();
+            }
+        }, 800);
+    }
+
+    private void checkLauncherForeground() {
+        try {
+            AccessibilityNodeInfo root = getRootInActiveWindow();
+            CharSequence pkg = root == null ? null : root.getPackageName();
+            Log.e(TAG, "connected, active=" + pkg);
+            if (AMAZON_LAUNCHER.contentEquals(pkg)) {
+                launchXfire("connect");
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "active window check failed", e);
+        }
+    }
 
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
@@ -46,7 +79,7 @@ public class HomeKeyService extends AccessibilityService {
         if (kc != KeyEvent.KEYCODE_ALL_APPS && kc != KeyEvent.KEYCODE_HOME) {
             return false;
         }
-        Log.d(TAG, "key=" + kc + " action=" + event.getAction());
+        Log.e(TAG, "key=" + kc + " action=" + event.getAction());
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getRepeatCount() == 0) {
                 homeDownAt = SystemClock.uptimeMillis();
@@ -59,7 +92,7 @@ public class HomeKeyService extends AccessibilityService {
         if (event.getAction() == KeyEvent.ACTION_UP) {
             long held = SystemClock.uptimeMillis() - homeDownAt;
             if (homeHeldLong || held >= LONG_PRESS_MS) {
-                Log.d(TAG, "long press -> leave Amazon in front");
+                Log.e(TAG, "long press -> leave Amazon in front");
                 return true;
             }
             handler.removeCallbacks(relaunch);
@@ -69,23 +102,34 @@ public class HomeKeyService extends AccessibilityService {
         return true;
     }
 
-    private void launchXfire() {
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        CharSequence pkg = event.getPackageName();
+        CharSequence cls = event.getClassName();
+        Log.e(TAG, "event=" + event.getEventType() + " " + pkg + "/" + cls);
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                && AMAZON_LAUNCHER.contentEquals(pkg)) {
+            // Launcher hijack: Amazon's launcher got the Home press; take over.
+            handler.removeCallbacks(relaunch);
+            handler.postDelayed(relaunch, RELAUNCH_DELAY_MS);
+        }
+    }
+
+    private void launchXfire(String why) {
+        long now = SystemClock.uptimeMillis();
+        if (now - lastLaunchAt < HIJACK_DEBOUNCE_MS) {
+            return;
+        }
+        lastLaunchAt = now;
         try {
             Intent home = new Intent(this, MainActivity.class);
             home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(home);
-            Log.d(TAG, "launched Xfire");
+            Log.e(TAG, "launched Xfire (" + why + ")");
         } catch (Exception e) {
-            Log.w(TAG, "launch failed", e);
-        }
-    }
-
-    @Override
-    public void onAccessibilityEvent(AccessibilityEvent event) {
-        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            Log.d(TAG, "window=" + event.getPackageName() + "/" + event.getClassName());
+            Log.e(TAG, "launch failed", e);
         }
     }
 

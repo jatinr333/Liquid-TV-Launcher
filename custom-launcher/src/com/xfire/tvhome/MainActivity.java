@@ -191,6 +191,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Re-arm the Home redirect if Fire OS cleared it (update/reboot).
+        A11yEnabler.ensureEnabled(this);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
         FrameLayout root = new FrameLayout(this);

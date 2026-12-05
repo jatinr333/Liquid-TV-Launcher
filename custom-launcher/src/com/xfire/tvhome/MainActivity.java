@@ -1926,6 +1926,16 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- lifecycle
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        // Home-key service brought us to front while already resumed: wake HUD.
+        hudHidden = false;
+        fadeHud(1f);
+        resetIdleTimer();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         loadAppsAsync(new Runnable() {

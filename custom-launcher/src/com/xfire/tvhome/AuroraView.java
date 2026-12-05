@@ -2,7 +2,6 @@ package com.xfire.tvhome;
 
 import android.content.Context;
 import android.graphics.Bitmap;
-import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
@@ -133,12 +132,29 @@ public class AuroraView extends View {
             int rgb = (int) BLOBS[i][3];
             int center = (rgb & 0x00FFFFFF) | 0x73000000; // alpha ~115, stronger PS-style glow
             Paint p = new Paint();
-            p.setBlendMode(BlendMode.PLUS);
+            applyAddBlend(p);
             p.setShader(new RadialGradient(cx, cy, r, center, 0x00000000, Shader.TileMode.CLAMP));
             blobPaints[i] = p;
         }
         buildBgCache(w, h);
         lastFrameNs = System.nanoTime();
+    }
+
+    /** Additive blending without a hard API 29+ dependency (BlendMode is API 29+). */
+    private void applyAddBlend(Paint p) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                Class<?> blendMode = Class.forName("android.graphics.BlendMode");
+                Object plus = java.lang.Enum.valueOf((Class) blendMode, "PLUS");
+                Paint.class.getMethod("setBlendMode", blendMode).invoke(p, plus);
+            } else {
+                Class<?> clazz = Class.forName("android.graphics.PorterDuffXferMode");
+                java.lang.reflect.Constructor<?> cons =
+                        clazz.getConstructor(android.graphics.PorterDuff.Mode.class);
+                p.setXfermode((android.graphics.Xfermode) cons.newInstance(android.graphics.PorterDuff.Mode.ADD));
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     /** Pre-renders gradient + aurora blobs once per size; frames then just blit it. */

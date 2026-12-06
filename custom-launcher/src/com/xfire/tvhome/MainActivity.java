@@ -9,9 +9,11 @@ import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -47,6 +49,7 @@ import android.view.animation.OvershootInterpolator;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import android.widget.GridView;
@@ -173,6 +176,8 @@ public class MainActivity extends Activity {
     private boolean startupPlayed;
     private boolean startupCascadeStarted;
 
+    private FrameLayout rootLayout;
+    private boolean launchInProgress;
     // Startup splash (cold launch only): black backdrop + XFIRE wordmark.
     private FrameLayout splashView;
     private TextView splashWord;
@@ -230,6 +235,7 @@ public class MainActivity extends Activity {
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.BLACK);
+        rootLayout = root; // launch overlay mounts here (above every panel)
 
         aurora = new AuroraView(this);
         aurora.setLayoutParams(new FrameLayout.LayoutParams(
@@ -1044,32 +1050,26 @@ public class MainActivity extends Activity {
         final View card = sourceView != null ? sourceView
                 : (dockRow != null ? dockRow.findViewWithTag(item.pkg) : null);
         if (animationsOn() && card != null) {
-            // Cinematic launch: the selected app expands toward the viewer
-            // and lifts, every other HUD element fades out, then the real
-            // Android launch happens (native startActivity below).
-            final int duration = animMs(260);
-            card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-            card.animate().scaleX(1.6f).scaleY(1.6f).translationY(-dp(24))
-                    .alpha(1f).setDuration(duration)
-                    .setInterpolator(new AccelerateInterpolator()).start();
-            View[] hud = {hudDockWrap, hudButtons, greetingTv, clockTv, dateTv,
-                    hudHint, pillFocusLabel, dockIndexTv};
-            for (View v : hud) {
-                if (v != null) {
-                    v.animate().alpha(0f).setDuration(duration).start();
-                }
+            if (launchInProgress) {
+                return; // a cinematic launch is already flying; ignore repeats
             }
-            handler.postDelayed(new Runnable() {
+            launchInProgress = true;
+            // Cinematic launch: a ghost of the app icon flies from its card
+            // to the centre of the screen in 3D (perspective tilt + motion-
+            // blur echoes), passes through a light burst + radial glow, then
+            // expands past the screen edges while the HUD fades — and only
+            // then does the real Android launch happen (native startActivity).
+            playCinematicLaunch(card, new Runnable() {
                 @Override public void run() {
-                    card.setLayerType(View.LAYER_TYPE_NONE, null);
                     hidePanels();
                     try {
                         startActivity(intent);
                     } catch (Exception e) {
                         toast("Could not open " + item.label);
+                        fadeHud(1f); // launch failed: bring the HUD back
                     }
                 }
-            }, duration + 5);
+            });
             return;
         }
         try {
@@ -1077,6 +1077,328 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             toast("Could not open " + item.label);
         }
+    }
+
+    /**
+     * Full-screen launch choreography (see launchApp). The source card is
+     * hidden the instant the ghost covers it (pixel-identical position, so
+     * no visible pop), the ghost then flies to the screen centre with a
+     * perspective tilt, two fading echoes trail it as motion blur, a radial
+     * glow + one soft light burst mark the centre, and finally the icon
+     * scales past the screen edges as everything fades. onLaunch fires once
+     * at the end — that is where the real startActivity goes.
+     */
+    private void playCinematicLaunch(final View card, final Runnable onLaunch) {
+        // Remember the card's resting transform so cleanup (or a failed
+        // launch) can put it back exactly as it was, focus scale included.
+        final float cardAlpha = card.getAlpha();
+        final float cardScaleX = card.getScaleX();
+        final float cardScaleY = card.getScaleY();
+        final float cardTranslationX = card.getTranslationX();
+        final float cardTranslationY = card.getTranslationY();
+        card.animate().cancel();
+        final ImageView iconView = (ImageView) findIconView(card);
+        Drawable icon = iconView != null ? iconView.getDrawable() : null;
+        if (icon == null || rootLayout == null || iconView.getWidth() <= 0
+                || iconView.getHeight() <= 0 || rootLayout.getWidth() <= 0
+                || rootLayout.getHeight() <= 0) {
+            // No usable icon: keep the previous simple zoom so the launch
+            // still feels animated instead of dead flat.
+            final int fallback = animMs(260);
+            card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            card.animate().scaleX(1.6f).scaleY(1.6f).translationY(-dp(24))
+                    .setDuration(fallback)
+                    .setInterpolator(new AccelerateInterpolator()).start();
+            View[] hud = {hudDockWrap, hudButtons, greetingTv, clockTv, dateTv,
+                    hudHint, pillFocusLabel, dockIndexTv};
+            for (View v : hud) {
+                if (v != null) {
+                    v.animate().alpha(0f).setDuration(fallback).start();
+                }
+            }
+            handler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    card.setLayerType(View.LAYER_TYPE_NONE, null);
+                    card.setAlpha(cardAlpha);
+                    card.setScaleX(cardScaleX);
+                    card.setScaleY(cardScaleY);
+                    card.setTranslationX(cardTranslationX);
+                    card.setTranslationY(cardTranslationY);
+                    launchInProgress = false;
+                    onLaunch.run();
+                }
+            }, fallback + 5);
+            return;
+        }
+
+        // Visual centre + size of the icon, in root coordinates. Walk from
+        // the icon up to the root applying each ancestor's scale (around
+        // its pivot), translation and scroll — so the focused card's 1.15x
+        // scale and the dock's scroll offset are already included, and the
+        // ghost starts exactly on top of the icon the user was looking at
+        // (no pop, no shrink). Ancestor rotation is 0 throughout this UI.
+        float cumScaleX = 1f;
+        float cumScaleY = 1f;
+        float iconCenterX = iconView.getWidth() / 2f;
+        float iconCenterY = iconView.getHeight() / 2f;
+        View cursor = iconView;
+        while (cursor != null && cursor != rootLayout) {
+            cumScaleX *= cursor.getScaleX();
+            cumScaleY *= cursor.getScaleY();
+            float pivotX = cursor.getPivotX();
+            float pivotY = cursor.getPivotY();
+            iconCenterX = cursor.getTranslationX() + pivotX
+                    + (iconCenterX - pivotX) * cursor.getScaleX();
+            iconCenterY = cursor.getTranslationY() + pivotY
+                    + (iconCenterY - pivotY) * cursor.getScaleY();
+            ViewParent parent = cursor.getParent();
+            if (!(parent instanceof View)) {
+                break;
+            }
+            View parentView = (View) parent;
+            iconCenterX += cursor.getLeft() - parentView.getScrollX();
+            iconCenterY += cursor.getTop() - parentView.getScrollY();
+            cursor = parentView;
+        }
+        final int iconW = Math.max(1, Math.round(iconView.getWidth() * cumScaleX));
+        final int iconH = Math.max(1, Math.round(iconView.getHeight() * cumScaleY));
+        final int iconLeft = Math.round(iconCenterX - iconW / 2f);
+        final int iconTop = Math.round(iconCenterY - iconH / 2f);
+        final float centerX = rootLayout.getWidth() / 2f;
+        final float centerY = rootLayout.getHeight() / 2f;
+        final float tx = centerX - iconCenterX;
+        final float ty = centerY - iconCenterY;
+        // Perspective: the icon swings in from its side / top-bottom of the
+        // screen, straightening to flat as it reaches the centre.
+        final float startTiltY = iconCenterX < centerX ? -14f : 14f;
+        final float startTiltX = iconCenterY > centerY ? 9f : -9f;
+
+        FrameLayout overlay = new FrameLayout(this);
+        overlay.setClipChildren(false);
+        rootLayout.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Radial glow behind the icon (electric blue) + one soft burst.
+        final int glowSize = dp(560);
+        ImageView glow = makeRadialGlow(glowSize, 0xFF66B3FF, 0.85f);
+        FrameLayout.LayoutParams glowParams = new FrameLayout.LayoutParams(glowSize, glowSize);
+        glowParams.gravity = Gravity.CENTER;
+        overlay.addView(glow, glowParams);
+        glow.setAlpha(0f);
+        glow.setScaleX(0.5f);
+        glow.setScaleY(0.5f);
+
+        final int burstSize = dp(420);
+        ImageView burst = makeRadialGlow(burstSize, 0xFFEAF4FF, 1f);
+        FrameLayout.LayoutParams burstParams = new FrameLayout.LayoutParams(burstSize, burstSize);
+        burstParams.gravity = Gravity.CENTER;
+        overlay.addView(burst, burstParams);
+        burst.setAlpha(0f);
+        burst.setScaleX(0.4f);
+        burst.setScaleY(0.4f);
+
+        // The ghost icon plus two delayed echoes (the motion blur). Echoes
+        // go in first so the main ghost draws on top; every ghost is parked
+        // at the icon's own position via layout margins (translation 0) —
+        // the flight animator below moves them from there to the centre.
+        ImageView echo2 = makeLaunchGhost(icon, iconView, iconW, iconH);
+        overlay.addView(echo2, ghostLayoutParams(iconLeft, iconTop, iconW, iconH));
+        ImageView echo1 = makeLaunchGhost(icon, iconView, iconW, iconH);
+        overlay.addView(echo1, ghostLayoutParams(iconLeft, iconTop, iconW, iconH));
+        ImageView ghost = makeLaunchGhost(icon, iconView, iconW, iconH);
+        overlay.addView(ghost, ghostLayoutParams(iconLeft, iconTop, iconW, iconH));
+
+        final int phase1 = animMs(300);   // fly to centre, tilt settles
+        final int phase2 = animMs(340);   // expand past the screen edges
+        final int total = animMs(90) + phase1 + phase2; // incl. slowest echo delay
+
+        // Original card out from under the ghost (same spot: no visible pop);
+        // restored in the final runnable so a failed launch isn't left blank.
+        card.setAlpha(0f);
+
+        ImageView[] ghosts = {ghost, echo1, echo2};
+        float[] echoMaxAlpha = {1f, 0.34f, 0.17f};
+        int[] echoDelay = {0, animMs(45), animMs(90)};
+        // One ValueAnimator per ghost drives every property by hand. (The
+        // obvious alternative — several chained ViewPropertyAnimators per
+        // view — cancels whichever animator was started first, so poses
+        // would jump mid-flight. Manual lerp cannot fight itself.)
+        final List<ValueAnimator> flights = new ArrayList<>();
+        final DecelerateInterpolator decel = new DecelerateInterpolator(1.6f);
+        final AccelerateInterpolator accel = new AccelerateInterpolator(1.4f);
+        for (int i = 0; i < ghosts.length; i++) {
+            final ImageView g = ghosts[i];
+            final float maxA = echoMaxAlpha[i];
+            final int delay = echoDelay[i];
+            g.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            g.setCameraDistance(dp(2600));
+            g.setRotationY(startTiltY);
+            g.setRotationX(startTiltX);
+            g.setAlpha(0f);
+            ValueAnimator flight = ValueAnimator.ofFloat(0f, 1f);
+            flight.setDuration(delay + phase1 + phase2);
+            flight.setInterpolator(new LinearInterpolator());
+            flight.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator animator) {
+                    long local = animator.getCurrentPlayTime() - delay;
+                    if (local <= 0) {
+                        g.setAlpha(0f);
+                        return;
+                    }
+                    if (local < phase1) {
+                        // Phase 1: glide to the centre, growing as it comes
+                        // "toward" the viewer, perspective flattening out.
+                        float t = decel.getInterpolation(local / (float) phase1);
+                        g.setAlpha(maxA);
+                        g.setTranslationX(tx * t);
+                        g.setTranslationY(ty * t);
+                        float s = 1f + (2.8f - 1f) * t;
+                        g.setScaleX(s);
+                        g.setScaleY(s);
+                        g.setRotationY(startTiltY * (1f - t));
+                        g.setRotationX(startTiltX * (1f - t));
+                    } else {
+                        // Phase 2: rush past the screen edges, fading out in
+                        // the second half of the expansion.
+                        float raw = Math.min(1f, (local - phase1) / (float) phase2);
+                        float t = accel.getInterpolation(raw);
+                        g.setTranslationX(tx);
+                        g.setTranslationY(ty);
+                        float s = 2.8f + (16f - 2.8f) * t;
+                        g.setScaleX(s);
+                        g.setScaleY(s);
+                        g.setRotationY(0f);
+                        g.setRotationX(0f);
+                        float fadeStart = 0.45f;
+                        float a = raw < fadeStart ? maxA
+                                : maxA * (1f - (raw - fadeStart) / (1f - fadeStart));
+                        g.setAlpha(Math.max(0f, a));
+                    }
+                }
+            });
+            flights.add(flight);
+            flight.start();
+        }
+
+        // Radial lighting behind the icon: blooms as the ghost arrives at
+        // the centre, then expands and dies away with the expansion. One
+        // AnimatorSet of ObjectAnimators — no competing animators.
+        AnimatorSet glowAnim = new AnimatorSet();
+        glowAnim.playTogether(
+                ObjectAnimator.ofFloat(glow, "alpha", 0f, 0.85f, 0.85f, 0f),
+                ObjectAnimator.ofFloat(glow, "scaleX", 0.5f, 1f, 1f, 3.4f),
+                ObjectAnimator.ofFloat(glow, "scaleY", 0.5f, 1f, 1f, 3.4f));
+        glowAnim.setStartDelay(animMs(110));
+        glowAnim.setDuration(Math.max(1, total - animMs(110)));
+        glowAnim.setInterpolator(new AccelerateDecelerateInterpolator());
+        glowAnim.start();
+
+        // One gentle cinematic light burst at the centre — a single soft
+        // pulse (0 -> 0.7 -> 0), never a strobe.
+        AnimatorSet burstAnim = new AnimatorSet();
+        burstAnim.playTogether(
+                ObjectAnimator.ofFloat(burst, "alpha", 0f, 0.7f, 0f),
+                ObjectAnimator.ofFloat(burst, "scaleX", 0.4f, 1f, 2.2f),
+                ObjectAnimator.ofFloat(burst, "scaleY", 0.4f, 1f, 2.2f));
+        burstAnim.setStartDelay(Math.max(0, phase1 - animMs(60)));
+        burstAnim.setDuration(animMs(380));
+        burstAnim.setInterpolator(new AccelerateDecelerateInterpolator());
+        burstAnim.start();
+
+        // HUD fades under the flight (same set fadeHud(1f) restores on resume).
+        View[] hud = {hudDockWrap, hudButtons, greetingTv, clockTv, dateTv,
+                hudHint, pillFocusLabel, dockIndexTv};
+        for (View v : hud) {
+            if (v != null) {
+                v.animate().alpha(0f).setDuration(animMs(300)).start();
+            }
+        }
+
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                // Unwind every transient this transition created.
+                for (ValueAnimator flight : flights) {
+                    flight.cancel();
+                }
+                for (View v : new View[]{ghost, echo1, echo2}) {
+                    v.animate().cancel();
+                    v.setLayerType(View.LAYER_TYPE_NONE, null);
+                }
+                overlay.removeAllViews();
+                rootLayout.removeView(overlay);
+                card.setAlpha(cardAlpha);
+                card.setScaleX(cardScaleX);
+                card.setScaleY(cardScaleY);
+                card.setTranslationX(cardTranslationX);
+                card.setTranslationY(cardTranslationY);
+                launchInProgress = false;
+                onLaunch.run();
+            }
+        }, total + 5);
+    }
+
+    /** First ImageView inside a card (dock cards and drawer tiles). */
+    private View findIconView(View card) {
+        if (card instanceof ImageView) {
+            return (ImageView) card;
+        }
+        if (card instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) card;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (group.getChildAt(i) instanceof ImageView) {
+                    return group.getChildAt(i);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Ghost copy of the source icon: same drawable, scale type and padding
+     *  so it renders pixel-identical when parked over the original. The
+     *  caller positions it with ghostLayoutParams (margins, not setX — the
+     *  flight animator owns translation and must start from 0). */
+    private ImageView makeLaunchGhost(Drawable icon, View src, int w, int h) {
+        ImageView g = new ImageView(this);
+        g.setImageDrawable(icon);
+        if (src instanceof ImageView) {
+            ImageView s = (ImageView) src;
+            g.setScaleType(s.getScaleType());
+            // Padding scales with the bounds: `w`/`h` are the icon's visual
+            // (already focus-scaled) size, the padding is in unscaled px.
+            float sx = s.getWidth() > 0 ? w / (float) s.getWidth() : 1f;
+            float sy = s.getHeight() > 0 ? h / (float) s.getHeight() : 1f;
+            g.setPadding(Math.round(s.getPaddingLeft() * sx),
+                    Math.round(s.getPaddingTop() * sy),
+                    Math.round(s.getPaddingRight() * sx),
+                    Math.round(s.getPaddingBottom() * sy));
+        }
+        g.setAlpha(0f);
+        return g;
+    }
+
+    private FrameLayout.LayoutParams ghostLayoutParams(int left, int top, int w, int h) {
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, h);
+        lp.leftMargin = left;
+        lp.topMargin = top;
+        return lp;
+    }
+
+    /** Soft radial light: opaque centre colour fading to transparent. */
+    private ImageView makeRadialGlow(int sizePx, int centerColor, float centerAlpha) {
+        Bitmap bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bmp);
+        int opaque = Color.argb(Math.round(255 * centerAlpha),
+                Color.red(centerColor), Color.green(centerColor), Color.blue(centerColor));
+        RadialGradient gradient = new RadialGradient(
+                sizePx / 2f, sizePx / 2f, sizePx / 2f,
+                new int[]{opaque, Color.TRANSPARENT},
+                new float[]{0f, 1f}, Shader.TileMode.CLAMP);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setShader(gradient);
+        canvas.drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f, paint);
+        ImageView view = new ImageView(this);
+        view.setImageBitmap(bmp);
+        return view;
     }
 
     /**
@@ -1192,12 +1514,14 @@ public class MainActivity extends Activity {
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.setPadding(dp(40), dp(32), dp(40), dp(32));
+        // Small bottom padding only: the panel itself sits flush on the
+        // bottom edge of the screen (no bottom margin — see colParams).
+        col.setPadding(dp(32), dp(24), dp(32), dp(14));
         col.setBackground(panelDrawable());
         FrameLayout.LayoutParams colParams = new FrameLayout.LayoutParams(
                 dp(860), ViewGroup.LayoutParams.MATCH_PARENT);
-        colParams.gravity = Gravity.CENTER;
-        colParams.setMargins(dp(30), dp(40), dp(30), dp(40));
+        colParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        colParams.setMargins(dp(30), dp(24), dp(30), 0);
         drawerPanel.addView(col, colParams);
 
         LinearLayout header = new LinearLayout(this);
@@ -1222,17 +1546,17 @@ public class MainActivity extends Activity {
         col.addView(headerDivider, dividerParams);
 
         drawerGrid = new GridView(this);
-        drawerGrid.setNumColumns(6);
-        drawerGrid.setHorizontalSpacing(dp(12));
-        drawerGrid.setVerticalSpacing(dp(12));
-        drawerGrid.setPadding(0, dp(18), 0, 0);
+        drawerGrid.setNumColumns(10);
+        drawerGrid.setHorizontalSpacing(dp(8));
+        drawerGrid.setVerticalSpacing(dp(8));
+        drawerGrid.setPadding(0, dp(14), 0, 0);
         // No selection border in the drawer: focus is shown by the icon
         // scaling up and its label appearing (see DrawerAdapter).
         drawerGrid.setSelector(new ColorDrawable(Color.TRANSPARENT));
         drawerGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        gridParams.topMargin = dp(12);
+        gridParams.topMargin = dp(10);
         col.addView(drawerGrid, gridParams);
 
         drawerEmptyTv = makeText(16, Color.parseColor("#8FA9C9"), false);
@@ -1274,36 +1598,38 @@ public class MainActivity extends Activity {
             Holder holder;
             if (convertView == null) {
                 card = new FrameLayout(MainActivity.this);
-                // 6 columns in the 780dp-wide grid area: (780 - 5*12) / 6 = 120dp.
-                // Tiles are square and borderless: the app icon fills the tile
-                // (no card background, no selection outline — focus = scale-up
-                // plus the label appearing). Cards must match the column width
-                // or GridView clips/overlaps them.
-                card.setLayoutParams(new GridView.LayoutParams(dp(120), dp(120)));
+                // 10 columns of 70dp tiles in the 796dp grid area
+                // (860 panel - 2x32 padding): 10*70 + 9*8 = 772dp, so the
+                // tiles sit just inside their stretched cells. Tiles are
+                // square and borderless: the app icon fills the tile (no
+                // card background, no selection outline — focus = scale-up
+                // plus the label appearing). Cards must not exceed the
+                // column width or GridView clips/overlaps them.
+                card.setLayoutParams(new GridView.LayoutParams(dp(70), dp(70)));
                 ImageView iv = new ImageView(MainActivity.this);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 card.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                TextView tv = makeText(12, Color.WHITE, true);
+                TextView tv = makeText(10, Color.WHITE, true);
                 tv.setGravity(Gravity.CENTER_HORIZONTAL);
                 tv.setMaxLines(1);
                 tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 FrameLayout.LayoutParams tvParams = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 tvParams.gravity = Gravity.BOTTOM;
-                tvParams.setMargins(dp(6), 0, dp(6), dp(6));
+                tvParams.setMargins(dp(4), 0, dp(4), dp(4));
                 tv.setLayoutParams(tvParams);
                 // Icons only at rest: the name shows while the tile is focused.
                 tv.setVisibility(View.INVISIBLE);
                 card.addView(tv);
-                TextView badge = makeText(9, Color.parseColor("#FFD166"), true);
+                TextView badge = makeText(8, Color.parseColor("#FFD166"), true);
                 badge.setText("★ Pinned");
-                badge.setPadding(dp(5), dp(2), dp(5), dp(2));
+                badge.setPadding(dp(4), dp(1), dp(4), dp(1));
                 badge.setBackground(labelBackground());
                 FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 badgeParams.gravity = Gravity.TOP | Gravity.RIGHT;
-                badgeParams.setMargins(0, dp(8), dp(8), 0);
+                badgeParams.setMargins(0, dp(4), dp(4), 0);
                 badge.setLayoutParams(badgeParams);
                 badge.setVisibility(View.GONE);
                 card.addView(badge);
@@ -1321,9 +1647,9 @@ public class MainActivity extends Activity {
                         if (h != null && h.label != null) {
                             h.label.setVisibility(hasFocus ? View.VISIBLE : View.INVISIBLE);
                         }
-                        v.animate().scaleX(hasFocus ? 1.15f : 1f)
-                                .scaleY(hasFocus ? 1.15f : 1f)
-                                .translationY(hasFocus ? -dp(6) : 0f)
+                        v.animate().scaleX(hasFocus ? 1.18f : 1f)
+                                .scaleY(hasFocus ? 1.18f : 1f)
+                                .translationY(hasFocus ? -dp(4) : 0f)
                                 .setDuration(animMs(180))
                                 .setInterpolator(new OvershootInterpolator(1.3f)).start();
                     }
@@ -1384,9 +1710,16 @@ public class MainActivity extends Activity {
                         for (int i = 0; i < drawerGrid.getChildCount(); i++) {
                             View child = drawerGrid.getChildAt(i);
                             child.setAlpha(0f);
-                            child.setTranslationY(dp(12));
+                            child.setTranslationY(dp(8));
+                            // Diagonal wave (row + column) instead of a flat
+                            // per-child delay: with 10 columns there are ~70
+                            // visible tiles, and i*35 would take 2.4s to finish.
+                            int cols = Math.max(1, drawerGrid.getNumColumns());
+                            int wave = (i / cols) + (i % cols);
+                            long delay = animationsOn()
+                                    ? Math.min(600L, wave * 28L) : 0;
                             child.animate().alpha(1f).translationY(0f)
-                                    .setStartDelay(animationsOn() ? i * 35L : 0)
+                                    .setStartDelay(delay)
                                     .setDuration(animMs(180))
                                     .setInterpolator(new DecelerateInterpolator()).start();
                         }
@@ -2588,7 +2921,9 @@ public class MainActivity extends Activity {
     }
 
     private void fadeHud(float alpha) {
-        View[] views = {hudDockWrap, hudButtons, greetingTv, dateTv, hudHint, dockIndexTv};
+        // clockTv too: the launch transition fades it, and without this the
+        // clock would come back invisible after returning from an app.
+        View[] views = {hudDockWrap, hudButtons, greetingTv, clockTv, dateTv, hudHint, dockIndexTv};
         for (View v : views) {
             if (v != null) {
                 v.animate().cancel();

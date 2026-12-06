@@ -138,8 +138,9 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   with the startup sound over black, lifts away, then the aurora fades in,
   greeting/clock/date drop in staggered, top-right icon pills cascade in,
   hint rises last),
-  D-pad parallax + velocity boosts in the aurora, cinematic launch
-  zoom, All Apps expand/stagger, slide-in side drawers with 65% photo dim,
+  D-pad parallax + velocity boosts in the aurora, cinematic centre-flight
+  app opening, bottom-flush All Apps panel (no bottom gap; compact 70dp
+  icon tiles, 10 across, diagonal-wave entrance), slide-in side drawers with 65% photo dim,
   minute-flip clock, and a 20 s idle Pure Frame auto-hide (clock stays).
   All motion respects the system animations-off setting.
 - **App selection & dynamic backgrounds:** focusing a dock app springs it
@@ -148,9 +149,13 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   (dot indicator bottom-right). The focused app's artwork crossfades in
   full-screen behind the HUD with a settle zoom then slow Ken Burns drift
   (alternating buffers, so rapid navigation never flickers) — a showing
-  family photo always takes priority over app artwork. Pressing OK
-  zooms the selected app toward the viewer (1.6×) while the rest of the
-  HUD fades, then launches the app natively.
+  family photo always takes priority over app artwork. Pressing OK plays a
+  cinematic opening: the app icon (from dock or drawer) ghosts free of its
+  card and flies to the centre of the screen — growing toward the viewer,
+  perspective tilt flattening out, two softer echoes trailing it as motion
+  blur — through a brief electric-blue radial glow and one gentle light
+  burst, then expands past the screen edges while the HUD fades, and only
+  then launches the app natively.
 - **Fire TV options** pill: HDMI input picker/player (own TvView, like
   other Fire TV launchers), Live TV, Fire TV Settings, Amazon Home and
   device info shortcuts tuned for Fire TV Edition sets, plus quick-toggle

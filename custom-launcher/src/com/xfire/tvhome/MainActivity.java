@@ -94,6 +94,7 @@ public class MainActivity extends Activity {
     private static final String KEY_SOUNDS = "ui_sounds";
     private static final String KEY_CLOCK_24 = "clock_24";
     private static final String KEY_GRADIENT = "gradient_style";
+    private static final String KEY_APP_ART = "app_art"; // focused-app background artwork
     private static final String KEY_PHOTO_AUTO = "photo_auto";
 
     private static final int[] PHOTO_SECS = {0, 30, 60, 300, 3600};
@@ -166,6 +167,7 @@ public class MainActivity extends Activity {
     private TextView soundsRowValue;
     private TextView clockRowValue;
     private TextView gradientRowValue;
+    private TextView appArtRowValue;
     private TextView photoAutoRowValue;
 
     private GradientDrawable dockScrimGradient;
@@ -2100,6 +2102,9 @@ public class MainActivity extends Activity {
         gradientRowValue = makeSettingRow(col, "Wallpaper gradient", new View.OnClickListener() {
             @Override public void onClick(View v) { cycleGradient(); }
         });
+        appArtRowValue = makeSettingRow(col, "App artwork", new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleAppArt(); }
+        });
         soundsRowValue = makeSettingRow(col, "UI sounds", new View.OnClickListener() {
             @Override public void onClick(View v) { toggleSounds(); }
         });
@@ -2212,6 +2217,7 @@ public class MainActivity extends Activity {
         photoAutoRowValue.setText(prefs.getBoolean(KEY_PHOTO_AUTO, true) ? "On" : "Off");
         int g = prefs.getInt(KEY_GRADIENT, 0);
         gradientRowValue.setText(GRADIENT_STYLES[Math.max(0, Math.min(g, GRADIENT_STYLES.length - 1))]);
+        appArtRowValue.setText(prefs.getBoolean(KEY_APP_ART, true) ? "On" : "Off");
     }
 
     private String photoSecsLabel(int secs) {
@@ -2264,6 +2270,23 @@ public class MainActivity extends Activity {
                 .apply();
         refreshSettingValues();
         applyParticlePref();
+    }
+
+    /** Dynamic per-app background artwork on/off. Off leaves the aurora
+     *  gradient as the wallpaper; a showing family photo still wins. */
+    private void toggleAppArt() {
+        boolean on = !prefs.getBoolean(KEY_APP_ART, true);
+        prefs.edit().putBoolean(KEY_APP_ART, on).apply();
+        refreshSettingValues();
+        if (!on) {
+            hideAppArtwork();
+        } else if (dockRow != null) {
+            View focused = dockRow.findFocus();
+            int idx = focused != null ? dockRow.indexOfChild(focused) : -1;
+            if (idx >= 0 && idx < dockApps.size()) {
+                showAppArtwork(dockApps.get(idx));
+            }
+        }
     }
 
     private void toggleSounds() {
@@ -2520,6 +2543,9 @@ public class MainActivity extends Activity {
         if (item == null || item.art == null || photoShown) {
             return;
         }
+        if (!appArtEnabled()) {
+            return; // user turned dynamic app backgrounds off: gradient stays
+        }
         if (item.pkg.equals(lastAppArtPkg)) {
             return;
         }
@@ -2545,6 +2571,10 @@ public class MainActivity extends Activity {
                     }
                 }).start();
         outgoing.animate().alpha(0f).setDuration(animMs(550)).start();
+    }
+
+    private boolean appArtEnabled() {
+        return prefs == null || prefs.getBoolean(KEY_APP_ART, true);
     }
 
     /** Fades app artwork out (a slideshow photo is taking over). */

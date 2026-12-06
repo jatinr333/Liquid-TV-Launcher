@@ -152,7 +152,9 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   (dot indicator bottom-right). The focused app's artwork crossfades in
   full-screen behind the HUD with a settle zoom then slow Ken Burns drift
   (alternating buffers, so rapid navigation never flickers) — a showing
-  family photo always takes priority over app artwork. Pressing OK plays a
+  family photo always takes priority over app artwork (and **App artwork**
+  in Settings can turn the dynamic backgrounds off entirely, leaving the
+  aurora gradient as the wallpaper). Pressing OK plays a
   cinematic opening: the app icon (from dock or drawer) ghosts free of its
   card and flies to the centre of the screen — growing toward the viewer,
   perspective tilt flattening out, two softer echoes trailing it as motion

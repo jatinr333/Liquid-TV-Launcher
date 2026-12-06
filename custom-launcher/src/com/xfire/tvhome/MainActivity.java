@@ -90,6 +90,7 @@ public class MainActivity extends Activity {
     private static final String KEY_PHOTO_SECS = "photo_secs";
     private static final String KEY_LABELS = "label_mode";
     private static final String KEY_PARTICLES = "particles";
+    private static final String KEY_PARTICLE_STYLE = "particle_style";
     private static final String KEY_SOUNDS = "ui_sounds";
     private static final String KEY_CLOCK_24 = "clock_24";
     private static final String KEY_GRADIENT = "gradient_style";
@@ -101,6 +102,9 @@ public class MainActivity extends Activity {
     // Must match AuroraView.BASE_COLORS order.
     private static final String[] GRADIENT_STYLES = {
             "Aurora", "Sunset", "Ocean", "Northern", "Ember", "Slate"};
+    // Particle effects; indices 0..3 must match AuroraView.PARTICLE_*.
+    private static final String[] PARTICLE_STYLES = {
+            "Motes", "Snow", "Fire ashes", "Stars", "Off"};
 
     private final String[] DEFAULT_DOCK = {
             "com.netflix.ninja",
@@ -287,17 +291,21 @@ public class MainActivity extends Activity {
         topParams.setMargins(dp(48), dp(40), dp(48), 0);
         root.addView(topBar, topParams);
 
+        // Clock block, Apple-style (iOS lock screen / macOS): sentence-case
+        // secondary greeting, big light-weight numerals with tight tracking,
+        // soft secondary-labelled date. No all-caps, no wide letter-spacing.
         LinearLayout clockCol = new LinearLayout(this);
         clockCol.setOrientation(LinearLayout.VERTICAL);
-        greetingTv = makeText(15, Color.parseColor("#C9DCF6"), false);
-        clockTv = makeText(46, Color.WHITE, false);
+        greetingTv = makeText(14, Color.argb(178, 255, 255, 255), false);
+        greetingTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        clockTv = makeText(58, Color.WHITE, false);
         clockTv.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        clockTv.setShadowLayer(dp(8), 0, dp(2), 0x66000000);
-        dateTv = makeText(13, Color.parseColor("#B7CBE6"), false);
-        greetingTv.setAllCaps(true);
-        dateTv.setAllCaps(true);
-        greetingTv.setLetterSpacing(0.18f);
-        dateTv.setLetterSpacing(0.14f);
+        clockTv.setLetterSpacing(-0.03f);
+        clockTv.setShadowLayer(dp(4), 0, dp(1), 0x33000000);
+        dateTv = makeText(15, Color.argb(178, 255, 255, 255), false);
+        dateTv.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        greetingTv.setLetterSpacing(0.005f);
+        dateTv.setLetterSpacing(0.005f);
         prepareStartup(greetingTv, 0, -dp(14));
         prepareStartup(clockTv, 0, -dp(14));
         prepareStartup(dateTv, 0, -dp(14));
@@ -351,12 +359,14 @@ public class MainActivity extends Activity {
         buttonsWrap.addView(buttons);
         topBar.addView(buttonsWrap);
 
-        // Bottom dock.
+        // Bottom dock: no bottom margin — the dock sticks to the bottom
+        // edge of the screen (the row's own 8dp bottom padding leaves just
+        // enough headroom for the focused card's scale-up).
         FrameLayout dockWrap = new FrameLayout(this);
         FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(170));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(104));
         dockParams.gravity = Gravity.BOTTOM;
-        dockParams.setMargins(0, 0, 0, dp(34));
+        dockParams.setMargins(0, 0, 0, 0);
         dockScrimGradient = new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0xE6000000, 0x00000000});
@@ -369,7 +379,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hintParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
-        hintParams.setMargins(dp(56), 0, 0, dp(212));
+        hintParams.setMargins(dp(56), 0, 0, dp(124));
         prepareStartup(hudHint, 0, dp(10));
         root.addView(hudHint, hintParams);
 
@@ -379,7 +389,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams idxParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         idxParams.gravity = Gravity.BOTTOM | Gravity.RIGHT;
-        idxParams.setMargins(0, 0, dp(56), dp(212));
+        idxParams.setMargins(0, 0, dp(56), dp(124));
         dockIndexTv.setLayoutParams(idxParams);
         dockIndexTv.setVisibility(View.GONE);
         root.addView(dockIndexTv);
@@ -390,7 +400,7 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams capParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         capParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
-        capParams.setMargins(dp(56), 0, 0, dp(244));
+        capParams.setMargins(dp(56), 0, 0, dp(150));
         photoCaptionTv.setLayoutParams(capParams);
         photoCaptionTv.setVisibility(View.GONE);
         root.addView(photoCaptionTv);
@@ -399,8 +409,9 @@ public class MainActivity extends Activity {
         dockScroll.setHorizontalScrollBarEnabled(false);
         dockRow = new LinearLayout(this);
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
-        dockRow.setGravity(Gravity.CENTER_VERTICAL);
-        dockRow.setPadding(dp(56), 0, dp(56), 0);
+        // Cards sit on the bottom padding: dock is flush to the screen edge.
+        dockRow.setGravity(Gravity.BOTTOM);
+        dockRow.setPadding(dp(56), 0, dp(56), dp(8));
         dockScroll.addView(dockRow, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dockWrap.addView(dockScroll);
@@ -852,8 +863,10 @@ public class MainActivity extends Activity {
         for (int idx = 0; idx < dockApps.size(); idx++) {
             final AppItem item = dockApps.get(idx);
             FrameLayout card = new FrameLayout(this);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(168), dp(94));
-            lp.setMargins(dp(10), 0, dp(10), 0);
+            // Compact dock cards (112x63dp, was 168x94): the dock row is a
+            // slim strip flush with the bottom edge now, not a big shelf.
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(112), dp(63));
+            lp.setMargins(dp(7), 0, dp(7), 0);
             card.setLayoutParams(lp);
             card.setBackground(cardSelector());
             card.setElevation(dp(2));
@@ -867,14 +880,14 @@ public class MainActivity extends Activity {
             ensureArt(item);
             ImageView art = new ImageView(this);
             art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            art.setPadding(dp(20), dp(13), dp(20), dp(13));
+            art.setPadding(dp(14), dp(9), dp(14), dp(9));
             if (item.art != null) {
                 art.setImageDrawable(item.art);
             }
             card.addView(art, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            final TextView label = makeText(12, Color.WHITE, true);
+            final TextView label = makeText(10, Color.WHITE, true);
             label.setText(item.label);
             label.setGravity(Gravity.CENTER_HORIZONTAL);
             label.setMaxLines(1);
@@ -882,7 +895,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams labelParams = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             labelParams.gravity = Gravity.BOTTOM;
-            labelParams.setMargins(dp(10), 0, dp(10), dp(9));
+            labelParams.setMargins(dp(7), 0, dp(7), dp(6));
             label.setLayoutParams(labelParams);
             label.setVisibility(labelsAlways ? View.VISIBLE : View.INVISIBLE);
             label.setBackground(labelsAlways ? labelBackground() : null);
@@ -937,7 +950,7 @@ public class MainActivity extends Activity {
                     v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
                     v.animate().scaleX(hasFocus ? 1.15f : 1f)
                             .scaleY(hasFocus ? 1.15f : 1f)
-                            .translationY(hasFocus ? -dp(10) : 0f)
+                            .translationY(hasFocus ? -dp(7) : 0f)
                             .alpha(hasFocus ? 1f : 0.82f)
                             .setDuration(animMs(240))
                             .setInterpolator(new OvershootInterpolator(1.4f))
@@ -963,7 +976,7 @@ public class MainActivity extends Activity {
 
             // Staggered launch wave: cards cascade up into place.
             card.setAlpha(0f);
-            card.setTranslationY(dp(28));
+            card.setTranslationY(dp(16));
             card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
             card.animate().alpha(1f).translationY(0f)
                     .setStartDelay(animationsOn() ? idx * 35L : 0)
@@ -1514,14 +1527,12 @@ public class MainActivity extends Activity {
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        // Small bottom padding only: the panel itself sits flush on the
-        // bottom edge of the screen (no bottom margin — see colParams).
-        col.setPadding(dp(32), dp(24), dp(32), dp(14));
+        col.setPadding(dp(40), dp(32), dp(40), dp(32));
         col.setBackground(panelDrawable());
         FrameLayout.LayoutParams colParams = new FrameLayout.LayoutParams(
                 dp(860), ViewGroup.LayoutParams.MATCH_PARENT);
-        colParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-        colParams.setMargins(dp(30), dp(24), dp(30), 0);
+        colParams.gravity = Gravity.CENTER;
+        colParams.setMargins(dp(30), dp(40), dp(30), dp(40));
         drawerPanel.addView(col, colParams);
 
         LinearLayout header = new LinearLayout(this);
@@ -1546,17 +1557,17 @@ public class MainActivity extends Activity {
         col.addView(headerDivider, dividerParams);
 
         drawerGrid = new GridView(this);
-        drawerGrid.setNumColumns(10);
-        drawerGrid.setHorizontalSpacing(dp(8));
-        drawerGrid.setVerticalSpacing(dp(8));
-        drawerGrid.setPadding(0, dp(14), 0, 0);
+        drawerGrid.setNumColumns(6);
+        drawerGrid.setHorizontalSpacing(dp(12));
+        drawerGrid.setVerticalSpacing(dp(12));
+        drawerGrid.setPadding(0, dp(18), 0, 0);
         // No selection border in the drawer: focus is shown by the icon
         // scaling up and its label appearing (see DrawerAdapter).
         drawerGrid.setSelector(new ColorDrawable(Color.TRANSPARENT));
         drawerGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        gridParams.topMargin = dp(10);
+        gridParams.topMargin = dp(12);
         col.addView(drawerGrid, gridParams);
 
         drawerEmptyTv = makeText(16, Color.parseColor("#8FA9C9"), false);
@@ -1598,38 +1609,36 @@ public class MainActivity extends Activity {
             Holder holder;
             if (convertView == null) {
                 card = new FrameLayout(MainActivity.this);
-                // 10 columns of 70dp tiles in the 796dp grid area
-                // (860 panel - 2x32 padding): 10*70 + 9*8 = 772dp, so the
-                // tiles sit just inside their stretched cells. Tiles are
-                // square and borderless: the app icon fills the tile (no
-                // card background, no selection outline — focus = scale-up
-                // plus the label appearing). Cards must not exceed the
-                // column width or GridView clips/overlaps them.
-                card.setLayoutParams(new GridView.LayoutParams(dp(70), dp(70)));
+                // 6 columns in the 780dp-wide grid area: (780 - 5*12) / 6 = 120dp.
+                // Tiles are square and borderless: the app icon fills the tile
+                // (no card background, no selection outline — focus = scale-up
+                // plus the label appearing). Cards must match the column width
+                // or GridView clips/overlaps them.
+                card.setLayoutParams(new GridView.LayoutParams(dp(120), dp(120)));
                 ImageView iv = new ImageView(MainActivity.this);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
                 card.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                TextView tv = makeText(10, Color.WHITE, true);
+                TextView tv = makeText(12, Color.WHITE, true);
                 tv.setGravity(Gravity.CENTER_HORIZONTAL);
                 tv.setMaxLines(1);
                 tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 FrameLayout.LayoutParams tvParams = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 tvParams.gravity = Gravity.BOTTOM;
-                tvParams.setMargins(dp(4), 0, dp(4), dp(4));
+                tvParams.setMargins(dp(6), 0, dp(6), dp(6));
                 tv.setLayoutParams(tvParams);
                 // Icons only at rest: the name shows while the tile is focused.
                 tv.setVisibility(View.INVISIBLE);
                 card.addView(tv);
-                TextView badge = makeText(8, Color.parseColor("#FFD166"), true);
+                TextView badge = makeText(9, Color.parseColor("#FFD166"), true);
                 badge.setText("★ Pinned");
-                badge.setPadding(dp(4), dp(1), dp(4), dp(1));
+                badge.setPadding(dp(5), dp(2), dp(5), dp(2));
                 badge.setBackground(labelBackground());
                 FrameLayout.LayoutParams badgeParams = new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                 badgeParams.gravity = Gravity.TOP | Gravity.RIGHT;
-                badgeParams.setMargins(0, dp(4), dp(4), 0);
+                badgeParams.setMargins(0, dp(8), dp(8), 0);
                 badge.setLayoutParams(badgeParams);
                 badge.setVisibility(View.GONE);
                 card.addView(badge);
@@ -1647,9 +1656,9 @@ public class MainActivity extends Activity {
                         if (h != null && h.label != null) {
                             h.label.setVisibility(hasFocus ? View.VISIBLE : View.INVISIBLE);
                         }
-                        v.animate().scaleX(hasFocus ? 1.18f : 1f)
-                                .scaleY(hasFocus ? 1.18f : 1f)
-                                .translationY(hasFocus ? -dp(4) : 0f)
+                        v.animate().scaleX(hasFocus ? 1.15f : 1f)
+                                .scaleY(hasFocus ? 1.15f : 1f)
+                                .translationY(hasFocus ? -dp(6) : 0f)
                                 .setDuration(animMs(180))
                                 .setInterpolator(new OvershootInterpolator(1.3f)).start();
                     }
@@ -1710,16 +1719,9 @@ public class MainActivity extends Activity {
                         for (int i = 0; i < drawerGrid.getChildCount(); i++) {
                             View child = drawerGrid.getChildAt(i);
                             child.setAlpha(0f);
-                            child.setTranslationY(dp(8));
-                            // Diagonal wave (row + column) instead of a flat
-                            // per-child delay: with 10 columns there are ~70
-                            // visible tiles, and i*35 would take 2.4s to finish.
-                            int cols = Math.max(1, drawerGrid.getNumColumns());
-                            int wave = (i / cols) + (i % cols);
-                            long delay = animationsOn()
-                                    ? Math.min(600L, wave * 28L) : 0;
+                            child.setTranslationY(dp(12));
                             child.animate().alpha(1f).translationY(0f)
-                                    .setStartDelay(delay)
+                                    .setStartDelay(animationsOn() ? i * 35L : 0)
                                     .setDuration(animMs(180))
                                     .setInterpolator(new DecelerateInterpolator()).start();
                         }
@@ -2092,8 +2094,8 @@ public class MainActivity extends Activity {
         labelsRowValue = makeSettingRow(col, "App labels", new View.OnClickListener() {
             @Override public void onClick(View v) { cycleLabels(); }
         });
-        particlesRowValue = makeSettingRow(col, "Aurora particles", new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleParticles(); }
+        particlesRowValue = makeSettingRow(col, "Particles", new View.OnClickListener() {
+            @Override public void onClick(View v) { cycleParticles(); }
         });
         gradientRowValue = makeSettingRow(col, "Wallpaper gradient", new View.OnClickListener() {
             @Override public void onClick(View v) { cycleGradient(); }
@@ -2204,7 +2206,7 @@ public class MainActivity extends Activity {
         int secs = prefs.getInt(KEY_PHOTO_SECS, 60);
         photoRowValue.setText(photoSecsLabel(secs));
         labelsRowValue.setText(LABEL_MODES[prefs.getInt(KEY_LABELS, 1)]);
-        particlesRowValue.setText(prefs.getBoolean(KEY_PARTICLES, true) ? "On" : "Off");
+        particlesRowValue.setText(PARTICLE_STYLES[particleStyle()]);
         soundsRowValue.setText(prefs.getBoolean(KEY_SOUNDS, true) ? "On" : "Off");
         clockRowValue.setText(prefs.getBoolean(KEY_CLOCK_24, false) ? "24-hour" : "12-hour");
         photoAutoRowValue.setText(prefs.getBoolean(KEY_PHOTO_AUTO, true) ? "On" : "Off");
@@ -2243,9 +2245,23 @@ public class MainActivity extends Activity {
         buildDock();
     }
 
-    private void toggleParticles() {
-        boolean on = !prefs.getBoolean(KEY_PARTICLES, true);
-        prefs.edit().putBoolean(KEY_PARTICLES, on).apply();
+    /** Current particle style, migrating the old particles on/off boolean
+     *  (true -> Motes, false -> Off) the first time the new pref is absent. */
+    private int particleStyle() {
+        int s = prefs.getInt(KEY_PARTICLE_STYLE, -1);
+        if (s < 0) {
+            s = prefs.getBoolean(KEY_PARTICLES, true)
+                    ? AuroraView.PARTICLE_MOTES : PARTICLE_STYLES.length - 1;
+        }
+        return Math.max(0, Math.min(s, PARTICLE_STYLES.length - 1));
+    }
+
+    private void cycleParticles() {
+        int next = (particleStyle() + 1) % PARTICLE_STYLES.length;
+        prefs.edit()
+                .putInt(KEY_PARTICLE_STYLE, next)
+                .putBoolean(KEY_PARTICLES, next != PARTICLE_STYLES.length - 1)
+                .apply();
         refreshSettingValues();
         applyParticlePref();
     }
@@ -2296,7 +2312,9 @@ public class MainActivity extends Activity {
 
     private void applyParticlePref() {
         if (aurora != null) {
-            aurora.setParticlesEnabled(prefs.getBoolean(KEY_PARTICLES, true));
+            int s = particleStyle();
+            aurora.setParticlesEnabled(s != PARTICLE_STYLES.length - 1);
+            aurora.setParticleStyle(Math.min(s, AuroraView.PARTICLE_STARS));
         }
     }
 
@@ -2690,7 +2708,7 @@ public class MainActivity extends Activity {
         Date now = new Date();
         int hour = Integer.parseInt(new SimpleDateFormat("H", Locale.getDefault()).format(now));
         String greeting = hour < 12 ? "Good morning" : (hour < 17 ? "Good afternoon" : "Good evening");
-        greetingTv.setText(greeting + "  ·  Xfire");
+        greetingTv.setText(greeting);
         clockTv.setText(new SimpleDateFormat(
                 prefs.getBoolean(KEY_CLOCK_24, false) ? "H:mm" : "h:mm",
                 Locale.getDefault()).format(now));

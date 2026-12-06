@@ -62,6 +62,17 @@ public class AuroraView extends View {
     private int gradientStyle;
     private static final int PARTICLE_COUNT = 150;
 
+    // Particle effect styles (index must match MainActivity.PARTICLE_STYLES,
+    // which additionally has the "Off" entry at the end).
+    public static final int PARTICLE_MOTES = 0;
+    public static final int PARTICLE_SNOW = 1;
+    public static final int PARTICLE_EMBERS = 2;
+    public static final int PARTICLE_STARS = 3;
+    private static final int[] EMBER_COLORS = {
+            0xFFFF9A29, 0xFFFF5A1F, 0xFFE63E2A, 0xFFFFC46B};
+    private static final int[] STAR_COLORS = {
+            0xFFFFFFFF, 0xFFBFD9FF, 0xFFFFF3C4, 0xFFFFFFFF};
+
     private final Paint bgPaint = new Paint();
     private final Paint[] blobPaints = new Paint[BLOBS.length];
     private final Paint particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -76,9 +87,13 @@ public class AuroraView extends View {
     private final float[] pSpeed = new float[PARTICLE_COUNT]; // px per second
     private final float[] pSize = new float[PARTICLE_COUNT];  // radius px
     private final float[] pPhase = new float[PARTICLE_COUNT];
+    private final float[] pDrift = new float[PARTICLE_COUNT]; // sway amplitude, px/sec
+    private final int[] pKind = new int[PARTICLE_COUNT];      // colour bucket 0..3
     private final Random random = new Random(1234);
 
     private boolean particlesEnabled = true;
+    private int particleStyle = PARTICLE_MOTES;
+    private int moteTintColor = 0xDCEAF6FF;
     private boolean running;
     private long lastFrameNs;
     private float density = 1f;
@@ -95,7 +110,7 @@ public class AuroraView extends View {
 
     private void init() {
         density = getResources().getDisplayMetrics().density;
-        particlePaint.setColor(0xDCEAF6FF);
+        particlePaint.setColor(moteTintColor);
         particlePaint.setStyle(Paint.Style.FILL);
         for (int i = 0; i < PARTICLE_COUNT; i++) {
             pX[i] = random.nextFloat();
@@ -104,11 +119,28 @@ public class AuroraView extends View {
             pSpeed[i] = density * (8f + depth * 30f);
             pSize[i] = density * (0.5f + depth * 2.1f);
             pPhase[i] = random.nextFloat() * (float) (Math.PI * 2);
+            pDrift[i] = density * (0.25f + random.nextFloat() * 0.85f);
+            float kindRoll = random.nextFloat();
+            pKind[i] = kindRoll < 0.45f ? 0 : kindRoll < 0.70f ? 1
+                    : kindRoll < 0.90f ? 2 : 3;
         }
     }
 
     public void setParticlesEnabled(boolean enabled) {
         particlesEnabled = enabled;
+        invalidate();
+    }
+
+    /** Selects the particle effect: motes, falling snow, rising fire-ash
+     *  embers, or a static twinkling star field. Colours are per-particle
+     *  for embers/stars; motes keep the photo-adaptive tint. */
+    public void setParticleStyle(int style) {
+        int s = Math.max(PARTICLE_MOTES, Math.min(style, PARTICLE_STARS));
+        if (s == particleStyle) {
+            return;
+        }
+        particleStyle = s;
+        particlePaint.setColor(s == PARTICLE_MOTES ? moteTintColor : 0xFFFFFFFF);
         invalidate();
     }
 
@@ -142,7 +174,10 @@ public class AuroraView extends View {
 
     /** Tints the motes toward the current photo's palette (adaptive scrim). */
     public void setMoteTint(int color) {
-        particlePaint.setColor(color);
+        moteTintColor = color;
+        if (particleStyle == PARTICLE_MOTES) {
+            particlePaint.setColor(color);
+        }
         invalidate();
     }
 
@@ -299,21 +334,81 @@ public class AuroraView extends View {
         canvas.translate(parallaxCurrent, 0f); // near layer: full ±28dp shift
         for (int i = 0; i < PARTICLE_COUNT; i++) {
             if (animate) {
-                pY[i] -= (pSpeed[i] * dt * boost) / h;
-                pX[i] += (float) (Math.sin(t * 0.35 + pPhase[i]) * 0.22 * dt * boost * density) / w;
-                if (pY[i] < -0.02f) {
-                    pY[i] = 1.02f;
-                    pX[i] = random.nextFloat();
+                if (particleStyle == PARTICLE_SNOW) {
+                    // Snow: gentle fall with a soft side-to-side sway.
+                    pY[i] += (pSpeed[i] * 2.1f * dt * boost) / h;
+                    pX[i] += (float) (Math.sin(t * 0.8 + pPhase[i])
+                            * pDrift[i] * dt * boost) / w;
+                    if (pY[i] > 1.02f) {
+                        pY[i] = -0.02f;
+                        pX[i] = random.nextFloat();
+                    }
+                } else if (particleStyle == PARTICLE_EMBERS) {
+                    // Fire ashes: red/orange sparkles streaming up the whole
+                    // screen, faster near the top, turbulent sway.
+                    pY[i] -= (pSpeed[i] * 3.4f * dt * boost) / h;
+                    pX[i] += (float) (Math.sin(t * 2.1 + pPhase[i])
+                            * pDrift[i] * 2.0f * dt * boost) / w;
+                    if (pY[i] < -0.02f) {
+                        pY[i] = 1.02f;
+                        pX[i] = random.nextFloat();
+                    }
+                } else if (particleStyle == PARTICLE_MOTES) {
+                    // Dust motes: slow rise, barely-there sway.
+                    pY[i] -= (pSpeed[i] * dt * boost) / h;
+                    pX[i] += (float) (Math.sin(t * 0.35 + pPhase[i])
+                            * pDrift[i] * 0.3f * dt * boost) / w;
+                    if (pY[i] < -0.02f) {
+                        pY[i] = 1.02f;
+                        pX[i] = random.nextFloat();
+                    }
                 }
-                if (pX[i] < -0.02f) {
-                    pX[i] += 1.04f;
-                } else if (pX[i] > 1.02f) {
-                    pX[i] -= 1.04f;
+                // Stars stay put (only the parallax layer + twinkle move).
+                if (particleStyle != PARTICLE_STARS) {
+                    if (pX[i] < -0.02f) {
+                        pX[i] += 1.04f;
+                    } else if (pX[i] > 1.02f) {
+                        pX[i] -= 1.04f;
+                    }
                 }
             }
-            int alpha = 60 + (int) (85 * (0.5 + 0.5 * Math.sin(t * 0.9 + pPhase[i] * 3)));
+
+            float radius = pSize[i];
+            int alpha;
+            if (particleStyle == PARTICLE_SNOW) {
+                particlePaint.setColor(pKind[i] == 0 ? 0xFFFFFFFF : 0xFFEAF4FF);
+                radius *= 1.3f;
+                alpha = 150 + (int) (80 * (0.5 + 0.5 * Math.sin(t * 0.7 + pPhase[i] * 2)));
+            } else if (particleStyle == PARTICLE_EMBERS) {
+                particlePaint.setColor(EMBER_COLORS[pKind[i]]);
+                radius *= 0.7f;
+                // Hard flicker: two unsynchronised sines, sparkle-like.
+                alpha = 110 + (int) (90 * Math.sin(t * 9 + pPhase[i] * 7))
+                        + (int) (50 * Math.sin(t * 23 + pPhase[i] * 11));
+            } else if (particleStyle == PARTICLE_STARS) {
+                particlePaint.setColor(STAR_COLORS[pKind[i]]);
+                radius *= 0.85f;
+                alpha = 45 + (int) (185 * (0.5 + 0.5 * Math.sin(t * 0.55 + pPhase[i] * 4)));
+            } else {
+                particlePaint.setColor(moteTintColor);
+                alpha = 60 + (int) (85 * (0.5 + 0.5 * Math.sin(t * 0.9 + pPhase[i] * 3)));
+            }
+            if (alpha < 0) {
+                alpha = 0;
+            } else if (alpha > 255) {
+                alpha = 255;
+            }
             particlePaint.setAlpha(alpha);
-            canvas.drawCircle(pX[i] * w, pY[i] * h, pSize[i], particlePaint);
+            float px = pX[i] * w;
+            float py = pY[i] * h;
+            canvas.drawCircle(px, py, radius, particlePaint);
+            if (particleStyle == PARTICLE_STARS && pKind[i] == 3) {
+                // Brightest stars get a small plus-shaped sparkle.
+                float len = radius * 4.5f;
+                float half = Math.max(0.6f * density, radius * 0.35f);
+                canvas.drawRect(px - len, py - half, px + len, py + half, particlePaint);
+                canvas.drawRect(px - half, py - len, px + half, py + len, particlePaint);
+            }
         }
         canvas.restore();
         if (running && animate

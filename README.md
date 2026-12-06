@@ -121,10 +121,13 @@ Finally, on the TV press **Home**. Homestead should appear. Go to
 Fire OS 8 / Android 11, 32-bit, 2 GB RAM): plain Java + Android framework only,
 no Gradle, no AndroidX, no network permission, ~240 KB APK.
 
-- PS5-inspired animated aurora background with 150 drifting motes in
+- PS5-inspired animated aurora background with 150 particles in
   near/far depth layers (Canvas, respects the system "animations off"
-  setting), large dock cards that expand with a blue focus glow over a
-  bottom scrim, clock/greeting/date, and PS5 menu sounds (tick on focus,
+  setting) — selectable in Settings (**Particles** row) as drifting motes,
+  falling snow, red/orange fire-ash sparkles streaming up the whole screen,
+  a twinkling star field, or Off — compact dock cards that expand with a
+  blue focus glow over a bottom scrim, iOS/macOS-style light clock,
+  greeting/date, and PS5 menu sounds (tick on focus,
   select on open, back on close) played through the media stream so the TV
   remote volume controls them — toggle in Settings. See
   `custom-launcher\SOUNDS.md` for the source and usage note.
@@ -139,9 +142,9 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   greeting/clock/date drop in staggered, top-right icon pills cascade in,
   hint rises last),
   D-pad parallax + velocity boosts in the aurora, cinematic centre-flight
-  app opening, bottom-flush All Apps panel (no bottom gap; compact 70dp
-  icon tiles, 10 across, diagonal-wave entrance), slide-in side drawers with 65% photo dim,
-  minute-flip clock, and a 20 s idle Pure Frame auto-hide (clock stays).
+  app opening, bottom-flush compact dock (no bottom gap; 112x63dp cards on
+  an 8dp bottom pad), slide-in side drawers with 65% photo dim,
+  iOS/macOS-style light clock with minute-flip, and a 20 s idle Pure Frame auto-hide (clock stays).
   All motion respects the system animations-off setting.
 - **App selection & dynamic backgrounds:** focusing a dock app springs it
   to 1.15× with a slight lift and blue glow/sheensweep, neighbours shrink

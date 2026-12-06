@@ -145,6 +145,7 @@ public class MainActivity extends Activity {
     private View fireTvCol;
     private Animator kenBurnsAnimator;
     private boolean hudHidden;
+    private boolean startupPlayed;
     private View dimView;
     private int lastClockMinute = -1;
 
@@ -195,6 +196,9 @@ public class MainActivity extends Activity {
         aurora = new AuroraView(this);
         aurora.setLayoutParams(new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (animationsOn()) {
+            aurora.setAlpha(0f); // faded in by playStartupAnimation()
+        }
         // Added above the photo views below, so motes overlay photos (backdrop auto-hides).
 
         photoA = makePhotoView();
@@ -243,6 +247,9 @@ public class MainActivity extends Activity {
         dateTv.setAllCaps(true);
         greetingTv.setLetterSpacing(0.18f);
         dateTv.setLetterSpacing(0.14f);
+        prepareStartup(greetingTv, 0, -dp(14));
+        prepareStartup(clockTv, 0, -dp(14));
+        prepareStartup(dateTv, 0, -dp(14));
         clockCol.addView(greetingTv);
         clockCol.addView(clockTv);
         clockCol.addView(dateTv);
@@ -278,6 +285,9 @@ public class MainActivity extends Activity {
                 openTvSettings();
             }
         }));
+        for (int i = 0; i < buttons.getChildCount(); i++) {
+            prepareStartup(buttons.getChildAt(i), dp(20), 0);
+        }
         topBar.addView(buttons);
 
         // Bottom dock.
@@ -299,6 +309,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hintParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
         hintParams.setMargins(dp(56), 0, 0, dp(212));
+        prepareStartup(hudHint, 0, dp(10));
         root.addView(hudHint, hintParams);
 
         photoCaptionTv = makeText(13, Color.WHITE, false);
@@ -1851,6 +1862,76 @@ public class MainActivity extends Activity {
         lastClockMinute = minute;
     }
 
+    // ---------------------------------------------------------- startup
+
+    /**
+     * Cold-start entrance, played once from the first onResume (after
+     * fadeHud(1f) has run, so its container fades do not clash): the aurora
+     * backdrop fades in, the greeting/clock/date drop in staggered, the
+     * top-right icon pills cascade in, and the hint rises last. Dock cards
+     * already cascade in buildDock(). Returning via Home does not replay it.
+     */
+    private void playStartupAnimation() {
+        if (!animationsOn()) {
+            resetStartup(aurora);
+            resetStartup(greetingTv);
+            resetStartup(clockTv);
+            resetStartup(dateTv);
+            resetStartup(hudHint);
+            if (hudButtons != null) {
+                hudButtons.animate().cancel();
+                hudButtons.setAlpha(1f);
+                for (int i = 0; i < ((ViewGroup) hudButtons).getChildCount(); i++) {
+                    resetStartup(((ViewGroup) hudButtons).getChildAt(i));
+                }
+            }
+            return;
+        }
+        aurora.animate().alpha(1f).setDuration(800)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        startupFade(greetingTv, 60);
+        startupFade(clockTv, 140);
+        startupFade(dateTv, 220);
+        if (hudButtons != null) {
+            // fadeHud() animates the container; the stagger lives on the
+            // pills themselves, so pin the container visible first.
+            hudButtons.animate().cancel();
+            hudButtons.setAlpha(1f);
+            for (int i = 0; i < ((ViewGroup) hudButtons).getChildCount(); i++) {
+                startupFade(((ViewGroup) hudButtons).getChildAt(i), 180 + i * 60L);
+            }
+        }
+        startupFade(hudHint, 500);
+    }
+
+    private void prepareStartup(View v, float fromX, float fromY) {
+        if (v == null || !animationsOn()) {
+            return;
+        }
+        v.setAlpha(0f);
+        v.setTranslationX(fromX);
+        v.setTranslationY(fromY);
+    }
+
+    private void startupFade(View v, long delayMs) {
+        if (v == null) {
+            return;
+        }
+        v.animate().alpha(1f).translationX(0f).translationY(0f)
+                .setStartDelay(delayMs).setDuration(360)
+                .setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    private void resetStartup(View v) {
+        if (v == null) {
+            return;
+        }
+        v.animate().cancel();
+        v.setAlpha(1f);
+        v.setTranslationX(0f);
+        v.setTranslationY(0f);
+    }
+
     // ------------------------------------------------------------- idle HUD
 
     private final Runnable idleRunnable = new Runnable() {
@@ -1916,6 +1997,10 @@ public class MainActivity extends Activity {
         refreshSettingValues();
         applyParticlePref();
         updateClock();
+        if (!startupPlayed) {
+            startupPlayed = true;
+            playStartupAnimation();
+        }
         handler.removeCallbacks(clockRunnable);
         handler.post(clockRunnable);
         handler.postDelayed(new Runnable() {

@@ -141,6 +141,15 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   zoom, All Apps expand/stagger, slide-in side drawers with 65% photo dim,
   minute-flip clock, and a 20 s idle Pure Frame auto-hide (clock stays).
   All motion respects the system animations-off setting.
+- **App selection & dynamic backgrounds:** focusing a dock app springs it
+  to 1.15× with a slight lift and blue glow/sheensweep, neighbours shrink
+  to 0.96× and other cards dim to 0.82, and the dock smooth-scrolls to it
+  (dot indicator bottom-right). The focused app's artwork crossfades in
+  full-screen behind the HUD with a settle zoom then slow Ken Burns drift
+  (alternating buffers, so rapid navigation never flickers) — a showing
+  family photo always takes priority over app artwork. Pressing OK
+  zooms the selected app toward the viewer (1.6×) while the rest of the
+  HUD fades, then launches the app natively.
 - **Fire TV options** pill: HDMI input picker/player (own TvView, like
   other Fire TV launchers), Live TV, Fire TV Settings, Amazon Home and
   device info shortcuts tuned for Fire TV Edition sets, plus quick-toggle

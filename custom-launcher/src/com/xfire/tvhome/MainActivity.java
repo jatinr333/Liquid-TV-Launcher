@@ -128,6 +128,17 @@ public class MainActivity extends Activity {
     private int photoPos = -1;
     private boolean photoShown;
 
+    // Per-app dynamic background artwork (dock focus crossfade), layered
+    // above the aurora backdrop and below the HUD. Two buffers alternate
+    // so transitions crossfade instead of flickering.
+    private ImageView appArtA;
+    private ImageView appArtB;
+    private boolean appArtShowingB;
+    private String lastAppArtPkg;
+    private int appArtPos;
+
+    private TextView dockIndexTv;
+
     private TextView greetingTv;
     private TextView clockTv;
     private TextView dateTv;
@@ -137,6 +148,7 @@ public class MainActivity extends Activity {
     private FrameLayout settingsPanel;
     private FrameLayout fireTvPanel;
     private GridView drawerGrid;
+    private TextView drawerEmptyTv;
     private GridView fireTvGrid;
     private DrawerAdapter drawerAdapter;
 
@@ -231,6 +243,13 @@ public class MainActivity extends Activity {
         photoA.setAlpha(0f);
         photoB.setAlpha(0f);
         root.addView(aurora);
+
+        appArtA = makePhotoView();
+        appArtB = makePhotoView();
+        appArtA.setAlpha(0f);
+        appArtB.setAlpha(0f);
+        root.addView(appArtA);
+        root.addView(appArtB);
 
         dimView = new View(this);
         dimView.setBackgroundColor(Color.BLACK);
@@ -344,6 +363,17 @@ public class MainActivity extends Activity {
         hintParams.setMargins(dp(56), 0, 0, dp(212));
         prepareStartup(hudHint, 0, dp(10));
         root.addView(hudHint, hintParams);
+
+        // Dock position indicator (dots), bottom-right mirror of the hint.
+        dockIndexTv = makeText(11, Color.parseColor("#8FA9C9"), false);
+        dockIndexTv.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams idxParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        idxParams.gravity = Gravity.BOTTOM | Gravity.RIGHT;
+        idxParams.setMargins(0, 0, dp(56), dp(212));
+        dockIndexTv.setLayoutParams(idxParams);
+        dockIndexTv.setVisibility(View.GONE);
+        root.addView(dockIndexTv);
 
         photoCaptionTv = makeText(13, Color.WHITE, false);
         photoCaptionTv.setPadding(dp(14), dp(6), dp(14), dp(6));
@@ -856,7 +886,7 @@ public class MainActivity extends Activity {
             card.addView(sheen);
 
             card.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { launchApp(item); }
+                @Override public void onClick(View v) { launchApp(item, v); }
             });
             card.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
@@ -874,13 +904,34 @@ public class MainActivity extends Activity {
                         if (aurora != null) {
                             aurora.boostVelocity();
                         }
+                        // Depth: neighbours shrink slightly, everything else
+                        // dims, so the focused app clearly sits in front.
+                        int focusedIdx = dockRow.indexOfChild(v);
+                        for (int i = 0; i < dockRow.getChildCount(); i++) {
+                            if (i == focusedIdx) {
+                                continue;
+                            }
+                            View other = dockRow.getChildAt(i);
+                            float s = Math.abs(i - focusedIdx) == 1 ? 0.96f : 1f;
+                            other.animate().scaleX(s).scaleY(s)
+                                    .translationY(0f)
+                                    .alpha(i == focusedIdx ? 1f : 0.82f)
+                                    .setDuration(animMs(240))
+                                    .setInterpolator(new OvershootInterpolator(1.2f)).start();
+                            other.setElevation(dp(2));
+                        }
+                        updateDockIndicator(focusedIdx);
+                        showAppArtwork(item);
                         // No overlay pill: the card's own selector + scale shows focus.
                     }
-                    v.setElevation(hasFocus ? dp(16) : dp(2));
+                    v.setElevation(hasFocus ? dp(22) : dp(2));
                     v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                    v.animate().scaleX(hasFocus ? 1.22f : 1f)
-                            .scaleY(hasFocus ? 1.22f : 1f).setDuration(animMs(180))
-                            .setInterpolator(new OvershootInterpolator(1.3f))
+                    v.animate().scaleX(hasFocus ? 1.15f : 1f)
+                            .scaleY(hasFocus ? 1.15f : 1f)
+                            .translationY(hasFocus ? -dp(10) : 0f)
+                            .alpha(hasFocus ? 1f : 0.82f)
+                            .setDuration(animMs(240))
+                            .setInterpolator(new OvershootInterpolator(1.4f))
                             .setListener(new AnimatorListenerAdapter() {
                                 @Override public void onAnimationEnd(Animator animation) {
                                     v.setLayerType(View.LAYER_TYPE_NONE, null);
@@ -894,7 +945,8 @@ public class MainActivity extends Activity {
                             ? View.VISIBLE : View.INVISIBLE);
                     label.setBackground(label.getVisibility() == View.VISIBLE ? labelBackground() : null);
                     if (hasFocus) {
-                        dockScroll.scrollTo(Math.max(0, v.getLeft() - dp(48)), 0);
+                        // Smooth horizontal travel to the focused card (was a cut).
+                        dockScroll.smoothScrollTo(Math.max(0, v.getLeft() - dp(48)), 0);
                     }
                 }
             });
@@ -923,6 +975,27 @@ public class MainActivity extends Activity {
         return animationsOn() ? ms : 0;
     }
 
+    /** Bottom-right dot indicator for the focused dock position. */
+    private void updateDockIndicator(int focusedIdx) {
+        if (dockIndexTv == null) {
+            return;
+        }
+        int n = dockApps.size();
+        if (n <= 1) {
+            dockIndexTv.setVisibility(View.GONE);
+            return;
+        }
+        StringBuilder sb = new StringBuilder(n * 2);
+        for (int i = 0; i < n; i++) {
+            if (i > 0) {
+                sb.append(' ');
+            }
+            sb.append(i == focusedIdx ? "●" : "○");
+        }
+        dockIndexTv.setText(sb.toString());
+        dockIndexTv.setVisibility(View.VISIBLE);
+    }
+
     private void focusFirstDockCard() {
         dockRow.post(new Runnable() {
             @Override public void run() {
@@ -934,6 +1007,10 @@ public class MainActivity extends Activity {
     }
 
     private void launchApp(final AppItem item) {
+        launchApp(item, null);
+    }
+
+    private void launchApp(final AppItem item, final View sourceView) {
         PackageManager pm = getPackageManager();
         final Intent intent = pm.getLeanbackLaunchIntentForPackage(item.pkg) != null
                 ? pm.getLeanbackLaunchIntentForPackage(item.pkg)
@@ -961,28 +1038,35 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        final View card = dockRow != null ? dockRow.findViewWithTag(item.pkg) : null;
+        final View card = sourceView != null ? sourceView
+                : (dockRow != null ? dockRow.findViewWithTag(item.pkg) : null);
         if (animationsOn() && card != null) {
-            // Cinematic launch: focused card zooms up, rest of HUD fades out.
+            // Cinematic launch: the selected app expands toward the viewer
+            // and lifts, every other HUD element fades out, then the real
+            // Android launch happens (native startActivity below).
+            final int duration = animMs(260);
             card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-            card.animate().scaleX(1.25f).scaleY(1.25f).setDuration(160)
+            card.animate().scaleX(1.6f).scaleY(1.6f).translationY(-dp(24))
+                    .alpha(1f).setDuration(duration)
                     .setInterpolator(new AccelerateInterpolator()).start();
-            View[] hud = {hudButtons, greetingTv, dateTv, hudHint};
+            View[] hud = {hudDockWrap, hudButtons, greetingTv, clockTv, dateTv,
+                    hudHint, pillFocusLabel, dockIndexTv};
             for (View v : hud) {
                 if (v != null) {
-                    v.animate().alpha(0f).setDuration(160).start();
+                    v.animate().alpha(0f).setDuration(duration).start();
                 }
             }
             handler.postDelayed(new Runnable() {
                 @Override public void run() {
                     card.setLayerType(View.LAYER_TYPE_NONE, null);
+                    hidePanels();
                     try {
                         startActivity(intent);
                     } catch (Exception e) {
                         toast("Could not open " + item.label);
                     }
                 }
-            }, 165);
+            }, duration + 5);
             return;
         }
         try {
@@ -1148,12 +1232,23 @@ public class MainActivity extends Activity {
         gridParams.topMargin = dp(12);
         col.addView(drawerGrid, gridParams);
 
+        drawerEmptyTv = makeText(16, Color.parseColor("#8FA9C9"), false);
+        drawerEmptyTv.setGravity(Gravity.CENTER);
+        drawerEmptyTv.setPadding(dp(24), dp(24), dp(24), dp(24));
+        drawerEmptyTv.setVisibility(View.GONE);
+        col.addView(drawerEmptyTv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
         drawerAdapter = new DrawerAdapter();
         drawerGrid.setAdapter(drawerAdapter);
         drawerGrid.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
             @Override public void onItemClick(android.widget.AdapterView<?> parent, View view, int pos, long id) {
-                launchApp(drawerApps.get(pos));
-                hidePanels();
+                launchApp(drawerApps.get(pos), view);
+                // With the cinematic transition, launchApp hides panels at
+                // launch time; hiding now would kill the zoom mid-flight.
+                if (!animationsOn()) {
+                    hidePanels();
+                }
             }
         });
         drawerGrid.setOnItemLongClickListener(new android.widget.AdapterView.OnItemLongClickListener() {
@@ -1223,9 +1318,11 @@ public class MainActivity extends Activity {
                         if (h != null && h.label != null) {
                             h.label.setVisibility(hasFocus ? View.VISIBLE : View.INVISIBLE);
                         }
-                        v.animate().scaleX(hasFocus ? 1.18f : 1f)
-                                .scaleY(hasFocus ? 1.18f : 1f).setDuration(140)
-                                .setInterpolator(new DecelerateInterpolator()).start();
+                        v.animate().scaleX(hasFocus ? 1.15f : 1f)
+                                .scaleY(hasFocus ? 1.15f : 1f)
+                                .translationY(hasFocus ? -dp(6) : 0f)
+                                .setDuration(animMs(180))
+                                .setInterpolator(new OvershootInterpolator(1.3f)).start();
                     }
                 });
             } else {
@@ -1234,6 +1331,8 @@ public class MainActivity extends Activity {
             }
             card.setAlpha(1f);
             card.setTranslationY(0f);
+            card.setScaleX(1f);
+            card.setScaleY(1f);
             AppItem item = drawerApps.get(position);
             ensureArt(item);
             holder.image.setImageDrawable(item.art);
@@ -1255,12 +1354,24 @@ public class MainActivity extends Activity {
         drawerPanel.setAlpha(0f);
         drawerPanel.animate().scaleX(1f).scaleY(1f).alpha(1f)
                 .setDuration(animMs(200)).setInterpolator(new DecelerateInterpolator()).start();
+        if (drawerEmptyTv != null) {
+            drawerEmptyTv.setText("Loading apps…");
+            drawerEmptyTv.setVisibility(View.VISIBLE);
+        }
         loadAppsAsync(new Runnable() {
             @Override public void run() {
                 rebuildDockApps();
                 buildDock();
                 if (drawerAdapter != null) {
                     drawerAdapter.notifyDataSetChanged();
+                }
+                if (drawerEmptyTv != null) {
+                    if (drawerApps.isEmpty()) {
+                        drawerEmptyTv.setText("No apps found");
+                        drawerEmptyTv.setVisibility(View.VISIBLE);
+                    } else {
+                        drawerEmptyTv.setVisibility(View.GONE);
+                    }
                 }
                 drawerGrid.post(new Runnable() {
                     @Override public void run() {
@@ -1705,6 +1816,9 @@ public class MainActivity extends Activity {
                 if (hasFocus) {
                     playTick();
                 }
+                v.animate().scaleX(hasFocus ? 1.02f : 1f)
+                        .scaleY(hasFocus ? 1.02f : 1f).setDuration(animMs(150))
+                        .setInterpolator(new DecelerateInterpolator()).start();
             }
         });
 
@@ -1739,6 +1853,9 @@ public class MainActivity extends Activity {
                 if (hasFocus) {
                     playTick();
                 }
+                v.animate().scaleX(hasFocus ? 1.02f : 1f)
+                        .scaleY(hasFocus ? 1.02f : 1f).setDuration(animMs(150))
+                        .setInterpolator(new DecelerateInterpolator()).start();
             }
         });
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
@@ -1991,6 +2108,7 @@ public class MainActivity extends Activity {
     }
 
     private void applyPhotoBitmap(Bitmap bmp, int accent, String caption) {
+        hideAppArtwork(); // the family photo is the wallpaper again
         if (aurora != null) {
             aurora.setBackdropVisible(false); // motes only, over the photo
         }
@@ -2035,6 +2153,57 @@ public class MainActivity extends Activity {
         photoShown = true;
     }
 
+    /**
+     * Dynamic per-app background: crossfades the focused dock app's artwork
+     * (leanback banner/icon) in full-screen behind the HUD, with a gentle
+     * settle-zoom during the fade and a slow Ken Burns drift after it.
+     * Two alternating buffers crossfade so rapid D-pad movement never
+     * flickers to black. A slideshow photo, when one is showing, always
+     * wins — family photos are the wallpaper; app art fills the aurora
+     * backdrop instead.
+     */
+    private void showAppArtwork(AppItem item) {
+        if (item == null || item.art == null || photoShown) {
+            return;
+        }
+        if (item.pkg.equals(lastAppArtPkg)) {
+            return;
+        }
+        lastAppArtPkg = item.pkg;
+        ImageView incoming = appArtShowingB ? appArtA : appArtB;
+        ImageView outgoing = appArtShowingB ? appArtB : appArtA;
+        appArtShowingB = !appArtShowingB;
+        incoming.animate().cancel();
+        outgoing.animate().cancel();
+        incoming.setImageDrawable(item.art);
+        incoming.setTag(item.pkg);
+        incoming.setAlpha(0f);
+        incoming.setScaleX(1.07f);
+        incoming.setScaleY(1.07f);
+        incoming.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(animMs(550))
+                .setInterpolator(new DecelerateInterpolator())
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(Animator animation) {
+                        if (item.pkg.equals(incoming.getTag()) && !photoShown) {
+                            startKenBurns(incoming, appArtPos++);
+                        }
+                    }
+                }).start();
+        outgoing.animate().alpha(0f).setDuration(animMs(550)).start();
+    }
+
+    /** Fades app artwork out (a slideshow photo is taking over). */
+    private void hideAppArtwork() {
+        lastAppArtPkg = null;
+        if (appArtA != null) {
+            appArtA.animate().alpha(0f).setDuration(animMs(450)).start();
+        }
+        if (appArtB != null) {
+            appArtB.animate().alpha(0f).setDuration(animMs(450)).start();
+        }
+    }
+
     private Bitmap decodeSampled(File file, int reqW, int reqH) {
         try {
             BitmapFactory.Options bounds = new BitmapFactory.Options();
@@ -2067,6 +2236,10 @@ public class MainActivity extends Activity {
 
     /** Slow 1.0x -> 1.06x zoom + drift over the slideshow interval (Ken Burns). */
     private void startKenBurns(ImageView view) {
+        startKenBurns(view, photoPos);
+    }
+
+    private void startKenBurns(ImageView view, int seed) {
         if (kenBurnsAnimator != null) {
             kenBurnsAnimator.cancel();
             kenBurnsAnimator = null;
@@ -2082,7 +2255,7 @@ public class MainActivity extends Activity {
         long duration = secs > 0 ? secs * 1000L : 60000L;
         int w = view.getWidth() > 0 ? view.getWidth() : getResources().getDisplayMetrics().widthPixels;
         int h = view.getHeight() > 0 ? view.getHeight() : getResources().getDisplayMetrics().heightPixels;
-        int dir = Math.floorMod(photoPos, 4);
+        int dir = Math.floorMod(seed, 4);
         view.setPivotX(w * ((dir == 1 || dir == 2) ? 0.78f : 0.22f));
         view.setPivotY(h * ((dir == 2 || dir == 3) ? 0.78f : 0.22f));
         float dx = w * 0.02f * ((dir % 2 == 0) ? -1f : 1f);
@@ -2310,7 +2483,7 @@ public class MainActivity extends Activity {
     }
 
     private void fadeHud(float alpha) {
-        View[] views = {hudDockWrap, hudButtons, greetingTv, dateTv, hudHint};
+        View[] views = {hudDockWrap, hudButtons, greetingTv, dateTv, hudHint, dockIndexTv};
         for (View v : views) {
             if (v != null) {
                 v.animate().cancel();

@@ -160,6 +160,7 @@ public class MainActivity extends Activity {
     private int backSound;
     private final Object soundLock = new Object();
     private long lastTickMs;
+    private volatile boolean soundsReady;
 
     private final List<AppItem> allApps = new ArrayList<>();
     private final List<AppItem> dockApps = new ArrayList<>();
@@ -479,7 +480,7 @@ public class MainActivity extends Activity {
     }
 
     private void playSound(int soundId, float volume) {
-        if (soundId == 0 || !soundOn()) {
+        if (soundId == 0 || !soundOn() || !soundsReady) {
             return;
         }
         synchronized (soundLock) {
@@ -499,7 +500,7 @@ public class MainActivity extends Activity {
             return;
         }
         lastTickMs = now;
-        playSound(tickSound, 0.30f);
+        playSound(tickSound, 0.55f);
     }
 
     private void playSelect() { playSound(selectSound, 0.70f); }
@@ -735,7 +736,7 @@ public class MainActivity extends Activity {
             ensureArt(item);
             ImageView art = new ImageView(this);
             art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            art.setPadding(dp(10), dp(8), dp(10), dp(8));
+            art.setPadding(dp(24), dp(16), dp(24), dp(16));
             if (item.art != null) {
                 art.setImageDrawable(item.art);
             }
@@ -955,6 +956,22 @@ public class MainActivity extends Activity {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         playSelect();
         pauseRedirectFor(item.pkg);
+        if ("com.amazon.venezia".equals(item.pkg)) {
+            // Appstore's trampoline first tries NAVIGATE_TO_GAMES, which the
+            // current Fire OS home UI ignores (lands on Home tab). Send the
+            // trampoline's fallback directly: HOME + navigate_node=l_apps
+            // opens the Apps/For You page where the store lives.
+            Intent home = new Intent(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME);
+            home.putExtra("navigate_node", "l_apps");
+            home.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+            try {
+                startActivity(home);
+            } catch (Exception e) {
+                toast("Could not open " + item.label);
+            }
+            return;
+        }
         final View card = dockRow != null ? dockRow.findViewWithTag(item.pkg) : null;
         if (animationsOn() && card != null) {
             // Cinematic launch: focused card zooms up, rest of HUD fades out.
@@ -1173,7 +1190,7 @@ public class MainActivity extends Activity {
                 card.setBackground(cardSelector());
                 ImageView iv = new ImageView(MainActivity.this);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                iv.setPadding(dp(12), dp(10), dp(12), dp(10));
+                iv.setPadding(dp(20), dp(16), dp(20), dp(16));
                 card.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 TextView tv = makeText(12, Color.WHITE, true);
@@ -1575,9 +1592,7 @@ public class MainActivity extends Activity {
         boolean on = !prefs.getBoolean(KEY_SOUNDS, true);
         prefs.edit().putBoolean(KEY_SOUNDS, on).apply();
         refreshSettingValues();
-        if (on) {
-            playTick();
-        }
+        // No extra tick here: the settings row click already plays "select".
     }
 
     private void applyParticlePref() {
@@ -1997,6 +2012,11 @@ public class MainActivity extends Activity {
         updateClock();
         handler.removeCallbacks(clockRunnable);
         handler.post(clockRunnable);
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                soundsReady = true;
+            }
+        }, 800);
         if (!photoShown) {
             showNextPhoto();
         }

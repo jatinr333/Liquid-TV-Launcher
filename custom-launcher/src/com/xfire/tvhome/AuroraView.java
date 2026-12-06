@@ -14,21 +14,52 @@ import android.view.View;
 import java.util.Random;
 
 /**
- * PS5-inspired living background: near-black blue base, four soft additive
- * aurora glows (teal / blue / violet) and a sparse field of slowly drifting
+ * PS5-inspired living background: a dark gradient base (six selectable
+ * wallpaper gradient styles, see BASE_COLORS), four soft additive
+ * aurora glows and a sparse field of slowly drifting
  * dust motes. Pure Canvas, no bitmaps, all shaders/paints preallocated in
  * onSizeChanged so the draw loop does no allocation. Respects the system
  * animator-duration scale: freezes instantly when animations are disabled.
  */
 public class AuroraView extends View {
 
-    // blob: centerX fraction, centerY fraction, radius fraction, colour
+    // Blob geometry: centreX, centreY, radius (fractions).
+    // Colours come from BLOB_COLORS[gradientStyle] below.
     private static final float[][] BLOBS = {
-            {0.18f, 0.22f, 0.55f, 0xFF0E7EA4},
-            {0.82f, 0.30f, 0.62f, 0xFF1450A0},
-            {0.62f, 0.88f, 0.58f, 0xFF5B2A86},
-            {0.30f, 0.82f, 0.48f, 0xFF0B4F6C},
+            {0.18f, 0.22f, 0.55f},
+            {0.82f, 0.30f, 0.62f},
+            {0.62f, 0.88f, 0.58f},
+            {0.30f, 0.82f, 0.48f},
     };
+    // Wallpaper gradient styles, selectable in Xfire Settings:
+    // 0 Aurora (default deep blue), 1 Sunset, 2 Ocean, 3 Northern,
+    // 4 Ember, 5 Slate. Index must match MainActivity.GRADIENT_STYLES.
+    private static final int[][] BASE_COLORS = {
+            {0xFF0A1B33, 0xFF050A16, 0xFF02040A},
+            {0xFF3A1545, 0xFF1D0A31, 0xFF070312},
+            {0xFF03384A, 0xFF01222E, 0xFF000B12},
+            {0xFF07301F, 0xFF03170F, 0xFF010805},
+            {0xFF33100A, 0xFF1A0605, 0xFF050202},
+            {0xFF26303C, 0xFF141A22, 0xFF05070A},
+    };
+    // Base gradient direction per style: startX, startY, endX, endY (fractions).
+    private static final float[][] BASE_DIRS = {
+            {0f, 0f, 0f, 1f},
+            {0f, 0f, 1f, 1f},
+            {0f, 0f, 0f, 1f},
+            {0f, 1f, 1f, 0f},
+            {1f, 0f, 0f, 1f},
+            {0f, 0f, 0f, 1f},
+    };
+    private static final int[][] BLOB_COLORS = {
+            {0xFF0E7EA4, 0xFF1450A0, 0xFF5B2A86, 0xFF0B4F6C},
+            {0xFFFF7A29, 0xFFE63E6D, 0xFF7A2A86, 0xFFFFB347},
+            {0xFF00C2D8, 0xFF0077E6, 0xFF00A87E, 0xFF0038B8},
+            {0xFF1FD67A, 0xFF0FB8A0, 0xFF3AE0C0, 0xFF0B6E4F},
+            {0xFFFF5A1F, 0xFFD92B2B, 0xFFFF9A29, 0xFF7A1F00},
+            {0xFF5A6B7F, 0xFF3D4B5E, 0xFF76879C, 0xFF2E3A47},
+    };
+    private int gradientStyle;
     private static final int PARTICLE_COUNT = 150;
 
     private final Paint bgPaint = new Paint();
@@ -81,6 +112,27 @@ public class AuroraView extends View {
         invalidate();
     }
 
+    /** Switches the backdrop gradient style (0..5, see BASE_COLORS) and
+     *  re-renders the cached backdrop; safe to call before layout. */
+    public void setGradientStyle(int style) {
+        int s = Math.max(0, Math.min(style, BASE_COLORS.length - 1));
+        if (s == gradientStyle) {
+            return;
+        }
+        gradientStyle = s;
+        int w = getWidth();
+        int h = getHeight();
+        if (w > 0 && h > 0) {
+            buildShaders(w, h);
+            if (bgCache != null) {
+                bgCache.recycle();
+                bgCache = null;
+            }
+            buildBgCache(w, h);
+        }
+        invalidate();
+    }
+
     /** When a fullscreen photo is showing, hide the opaque backdrop so only
      *  the motes overlay the photo; restore it when no photo is present. */
     public void setBackdropVisible(boolean visible) {
@@ -129,23 +181,29 @@ public class AuroraView extends View {
         if (w <= 0 || h <= 0) {
             return;
         }
-        bgPaint.setShader(new LinearGradient(0, 0, 0, h,
-                new int[]{0xFF0A1B33, 0xFF050A16, 0xFF02040A},
-                null, Shader.TileMode.CLAMP));
+        buildShaders(w, h);
+        buildBgCache(w, h);
+        lastFrameNs = System.nanoTime();
+    }
+
+    /** (Re)creates the base gradient + blob shaders for the current style. */
+    private void buildShaders(int w, int h) {
+        float[] dir = BASE_DIRS[gradientStyle];
+        bgPaint.setShader(new LinearGradient(
+                dir[0] * w, dir[1] * h, dir[2] * w, dir[3] * h,
+                BASE_COLORS[gradientStyle], null, Shader.TileMode.CLAMP));
         float maxDim = Math.max(w, h);
         for (int i = 0; i < BLOBS.length; i++) {
             float cx = BLOBS[i][0] * w;
             float cy = BLOBS[i][1] * h;
             float r = BLOBS[i][2] * maxDim;
-            int rgb = (int) BLOBS[i][3];
+            int rgb = BLOB_COLORS[gradientStyle][i];
             int center = (rgb & 0x00FFFFFF) | 0x73000000; // alpha ~115, stronger PS-style glow
             Paint p = new Paint();
             applyAddBlend(p);
             p.setShader(new RadialGradient(cx, cy, r, center, 0x00000000, Shader.TileMode.CLAMP));
             blobPaints[i] = p;
         }
-        buildBgCache(w, h);
-        lastFrameNs = System.nanoTime();
     }
 
     /** Additive blending without a hard API 29+ dependency (BlendMode is API 29+). */

@@ -15,6 +15,7 @@ import android.graphics.Paint;
 import android.graphics.Shader;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -87,10 +88,15 @@ public class MainActivity extends Activity {
     private static final String KEY_PARTICLES = "particles";
     private static final String KEY_SOUNDS = "ui_sounds";
     private static final String KEY_CLOCK_24 = "clock_24";
+    private static final String KEY_GRADIENT = "gradient_style";
+    private static final String KEY_PHOTO_AUTO = "photo_auto";
 
     private static final int[] PHOTO_SECS = {0, 30, 60, 300, 3600};
     private static final String[] PHOTO_SECS_LABELS = {"Off", "30 sec", "1 min", "5 min", "1 hour"};
     private static final String[] LABEL_MODES = {"Always", "Focused only", "Never"};
+    // Must match AuroraView.BASE_COLORS order.
+    private static final String[] GRADIENT_STYLES = {
+            "Aurora", "Sunset", "Ocean", "Northern", "Ember", "Slate"};
 
     private final String[] DEFAULT_DOCK = {
             "com.netflix.ninja",
@@ -139,6 +145,8 @@ public class MainActivity extends Activity {
     private TextView particlesRowValue;
     private TextView soundsRowValue;
     private TextView clockRowValue;
+    private TextView gradientRowValue;
+    private TextView photoAutoRowValue;
 
     private GradientDrawable dockScrimGradient;
     private View hudDockWrap;
@@ -384,6 +392,7 @@ public class MainActivity extends Activity {
 
         setContentView(root);
         applyParticlePref();
+        applyGradientPref();
         initSounds();
     }
 
@@ -1130,7 +1139,9 @@ public class MainActivity extends Activity {
         drawerGrid.setHorizontalSpacing(dp(12));
         drawerGrid.setVerticalSpacing(dp(12));
         drawerGrid.setPadding(0, dp(18), 0, 0);
-        drawerGrid.setSelector(cardSelector());
+        // No selection border in the drawer: focus is shown by the icon
+        // scaling up and its label appearing (see DrawerAdapter).
+        drawerGrid.setSelector(new ColorDrawable(Color.TRANSPARENT));
         drawerGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
@@ -1166,12 +1177,13 @@ public class MainActivity extends Activity {
             if (convertView == null) {
                 card = new FrameLayout(MainActivity.this);
                 // 6 columns in the 780dp-wide grid area: (780 - 5*12) / 6 = 120dp.
-                // Cards must match the column width or GridView clips/overlaps them.
-                card.setLayoutParams(new GridView.LayoutParams(dp(120), dp(94)));
-                card.setBackground(cardSelector());
+                // Tiles are square and borderless: the app icon fills the tile
+                // (no card background, no selection outline — focus = scale-up
+                // plus the label appearing). Cards must match the column width
+                // or GridView clips/overlaps them.
+                card.setLayoutParams(new GridView.LayoutParams(dp(120), dp(120)));
                 ImageView iv = new ImageView(MainActivity.this);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                iv.setPadding(dp(24), dp(14), dp(24), dp(14));
                 card.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 TextView tv = makeText(12, Color.WHITE, true);
@@ -1183,7 +1195,8 @@ public class MainActivity extends Activity {
                 tvParams.gravity = Gravity.BOTTOM;
                 tvParams.setMargins(dp(6), 0, dp(6), dp(6));
                 tv.setLayoutParams(tvParams);
-                tv.setBackground(labelBackground());
+                // Icons only at rest: the name shows while the tile is focused.
+                tv.setVisibility(View.INVISIBLE);
                 card.addView(tv);
                 TextView badge = makeText(9, Color.parseColor("#FFD166"), true);
                 badge.setText("★ Pinned");
@@ -1206,8 +1219,12 @@ public class MainActivity extends Activity {
                         if (hasFocus) {
                             playTick();
                         }
-                        v.animate().scaleX(hasFocus ? 1.14f : 1f)
-                                .scaleY(hasFocus ? 1.14f : 1f).setDuration(140)
+                        Holder h = (Holder) v.getTag();
+                        if (h != null && h.label != null) {
+                            h.label.setVisibility(hasFocus ? View.VISIBLE : View.INVISIBLE);
+                        }
+                        v.animate().scaleX(hasFocus ? 1.18f : 1f)
+                                .scaleY(hasFocus ? 1.18f : 1f).setDuration(140)
                                 .setInterpolator(new DecelerateInterpolator()).start();
                     }
                 });
@@ -1221,6 +1238,7 @@ public class MainActivity extends Activity {
             ensureArt(item);
             holder.image.setImageDrawable(item.art);
             holder.label.setText(item.label);
+            holder.label.setVisibility(card.hasFocus() ? View.VISIBLE : View.INVISIBLE);
             holder.badge.setVisibility(pinnedOrder().contains(item.pkg) ? View.VISIBLE : View.GONE);
             return card;
         }
@@ -1621,11 +1639,17 @@ public class MainActivity extends Activity {
         photoRowValue = makeSettingRow(col, "Family photos slideshow", new View.OnClickListener() {
             @Override public void onClick(View v) { cyclePhotoSecs(); }
         });
+        photoAutoRowValue = makeSettingRow(col, "Auto slideshow", new View.OnClickListener() {
+            @Override public void onClick(View v) { togglePhotoAuto(); }
+        });
         labelsRowValue = makeSettingRow(col, "App labels", new View.OnClickListener() {
             @Override public void onClick(View v) { cycleLabels(); }
         });
         particlesRowValue = makeSettingRow(col, "Aurora particles", new View.OnClickListener() {
             @Override public void onClick(View v) { toggleParticles(); }
+        });
+        gradientRowValue = makeSettingRow(col, "Wallpaper gradient", new View.OnClickListener() {
+            @Override public void onClick(View v) { cycleGradient(); }
         });
         soundsRowValue = makeSettingRow(col, "UI sounds", new View.OnClickListener() {
             @Override public void onClick(View v) { toggleSounds(); }
@@ -1730,6 +1754,9 @@ public class MainActivity extends Activity {
         particlesRowValue.setText(prefs.getBoolean(KEY_PARTICLES, true) ? "On" : "Off");
         soundsRowValue.setText(prefs.getBoolean(KEY_SOUNDS, true) ? "On" : "Off");
         clockRowValue.setText(prefs.getBoolean(KEY_CLOCK_24, false) ? "24-hour" : "12-hour");
+        photoAutoRowValue.setText(prefs.getBoolean(KEY_PHOTO_AUTO, true) ? "On" : "Off");
+        int g = prefs.getInt(KEY_GRADIENT, 0);
+        gradientRowValue.setText(GRADIENT_STYLES[Math.max(0, Math.min(g, GRADIENT_STYLES.length - 1))]);
     }
 
     private String photoSecsLabel(int secs) {
@@ -1784,6 +1811,34 @@ public class MainActivity extends Activity {
         // -1 so updateClock() repaints immediately without the minute-flip.
         lastClockMinute = -1;
         updateClock();
+    }
+
+    /** Auto slideshow on/off: off keeps the current photo as a still
+     *  wallpaper (no rotation); the interval row still sets the cadence. */
+    private void togglePhotoAuto() {
+        boolean on = !prefs.getBoolean(KEY_PHOTO_AUTO, true);
+        prefs.edit().putBoolean(KEY_PHOTO_AUTO, on).apply();
+        refreshSettingValues();
+        if (on) {
+            scheduleSlideshow();
+        } else {
+            handler.removeCallbacks(photoRunnable);
+        }
+    }
+
+    private void cycleGradient() {
+        int cur = prefs.getInt(KEY_GRADIENT, 0);
+        int next = (Math.max(0, Math.min(cur, GRADIENT_STYLES.length - 1)) + 1)
+                % GRADIENT_STYLES.length;
+        prefs.edit().putInt(KEY_GRADIENT, next).apply();
+        refreshSettingValues();
+        applyGradientPref();
+    }
+
+    private void applyGradientPref() {
+        if (aurora != null) {
+            aurora.setGradientStyle(prefs.getInt(KEY_GRADIENT, 0));
+        }
     }
 
     private void applyParticlePref() {
@@ -1849,6 +1904,9 @@ public class MainActivity extends Activity {
 
     private void scheduleSlideshow() {
         handler.removeCallbacks(photoRunnable);
+        if (!prefs.getBoolean(KEY_PHOTO_AUTO, true)) {
+            return; // still wallpaper, but no rotation
+        }
         int secs = prefs.getInt(KEY_PHOTO_SECS, 60);
         if (secs > 0) {
             handler.postDelayed(photoRunnable, secs * 1000L);
@@ -2267,7 +2325,7 @@ public class MainActivity extends Activity {
             hudHidden = false;
             fadeHud(1f);
         }
-        handler.postDelayed(idleRunnable, 12000);
+        handler.postDelayed(idleRunnable, 20000);
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -2296,6 +2354,7 @@ public class MainActivity extends Activity {
         fadeHud(1f);
         refreshSettingValues();
         applyParticlePref();
+        applyGradientPref();
         updateClock();
         if (!startupPlayed) {
             startupPlayed = true;

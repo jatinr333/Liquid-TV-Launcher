@@ -139,7 +139,7 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   drop in staggered, top-right icon pills cascade in, hint rises last),
   D-pad parallax + velocity boosts in the aurora, cinematic launch
   zoom, All Apps expand/stagger, slide-in side drawers with 65% photo dim,
-  minute-flip clock, and a 12 s idle Pure Frame auto-hide (clock stays).
+  minute-flip clock, and a 20 s idle Pure Frame auto-hide (clock stays).
   All motion respects the system animations-off setting.
 - **Fire TV options** pill: HDMI input picker/player (own TvView, like
   other Fire TV launchers), Live TV, Fire TV Settings, Amazon Home and
@@ -149,14 +149,20 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   permission; Wi-Fi falls back to the Wi-Fi settings page where Android
   refuses direct toggling).
 - Family-photo slideshow: photos in `/sdcard/Pictures/Xfire/` crossfade
-  every 30 sec / 1 min / 5 min / 1 hour (Settings pill, or **Menu** on the remote).
+  every 30 sec / 1 min / 5 min / 1 hour (Settings pill, or **Menu** on the
+  remote), with a separate **Auto slideshow** on/off toggle (off keeps the
+  current photo as a still wallpaper). The aurora backdrop itself has six
+  selectable **Wallpaper gradient** styles in Settings: Aurora (default),
+  Sunset, Ocean, Northern, Ember and Slate.
 - Dock defaults to Netflix/YouTube/Prime Video/Disney+/Spotify/Apple TV when
   installed; hold **OK** on any app in **All Apps** to pin it, hold **OK** on a
   dock card to unpin. **All Apps**, **Next Photo**, **Fire TV**, **Settings**
   and **Original Settings** are icon-only pills top-right (labels kept as
   content descriptions and shown above the focused pill; sliders icon for
   Original Settings, gear for Xfire's). Settings panel also has a
-  12-hour/24-hour clock toggle.
+  12-hour/24-hour clock toggle. The **All Apps** drawer is icons only:
+  borderless square tiles with the icon filling the tile — no card or
+  selection border; focus scales the icon up and reveals its label.
 - Declares HOME + LEANBACK_LAUNCHER and uses its own accessibility
   `HomeKeyService` for the Fire OS 8 Home-button redirect, with boot/update
   self-heal and a Settings escape so Amazon's Settings screen can open.

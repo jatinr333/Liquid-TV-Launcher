@@ -1,5 +1,9 @@
 # Toolchains / Android SDK / emulator (re-downloadable, ~21 GB)
-tools/
+# Exception: the shared signing keystore IS tracked (private repo) so Linux
+# builds here can update the TV in place. Keep this repo private — anyone
+# with this key can sign updates the TV will accept.
+tools/*
+!tools/xfire-debug.keystore
 downloads/
 
 # Local device state (TV IP, logs, settings backups)
@@ -12,6 +16,9 @@ tv.conf.ps1
 custom-launcher/build/
 custom-launcher/out/
 custom-launcher/test-photos/
+settings-app/build/
+settings-app/out/
+__pycache__/
 
 # Personal photos - never commit family photos
 photos/*.jpg

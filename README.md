@@ -145,7 +145,9 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   every 30 sec / 1 min / 5 min / 1 hour (Settings pill, or **Menu** on the remote).
 - Dock defaults to Netflix/YouTube/Prime Video/Disney+/Spotify/Apple TV when
   installed; hold **OK** on any app in **All Apps** to pin it, hold **OK** on a
-  dock card to unpin. **All Apps**, **Next Photo** and **Settings** pills top-right.
+  dock card to unpin. **All Apps**, **Next Photo**, **Fire TV**, **Settings**
+  and **Original Settings** are icon-only pills top-right (labels kept as
+  content descriptions; sliders icon for Original Settings, gear for Xfire's).
 - Declares HOME + LEANBACK_LAUNCHER and uses its own accessibility
   `HomeKeyService` for the Fire OS 8 Home-button redirect, with boot/update
   self-heal and a Settings escape so Amazon's Settings screen can open.

@@ -272,7 +272,7 @@ public class MainActivity extends Activity {
         buttons.addView(makePill("Settings", R.drawable.ic_gear, new View.OnClickListener() {
             @Override public void onClick(View v) { openSettings(); }
         }));
-        buttons.addView(makePill("Original Settings", R.drawable.ic_gear, new View.OnClickListener() {
+        buttons.addView(makePill("Original Settings", R.drawable.ic_sliders, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 hidePanels();
                 openTvSettings();
@@ -352,21 +352,32 @@ public class MainActivity extends Activity {
         return tv;
     }
 
+    /**
+     * Top-right pill button: icon-only (the label is kept as the content
+     * description for accessibility, and shown only if the icon fails to
+     * load, so the button can never render as an empty target).
+     */
     private TextView makePill(String label, int iconRes, View.OnClickListener click) {
         TextView tv = new TextView(this);
-        tv.setText(label);
+        tv.setContentDescription(label);
         tv.setTextSize(15);
         tv.setTextColor(Color.WHITE);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(18), dp(9), dp(18), dp(9));
+        tv.setPadding(dp(14), dp(10), dp(14), dp(10));
+        tv.setMinWidth(dp(48));
+        tv.setMinHeight(dp(44));
+        boolean iconShown = false;
         try {
             android.graphics.drawable.Drawable icon = getResources().getDrawable(iconRes, null);
             if (icon != null) {
                 icon.setTint(Color.WHITE);
                 tv.setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null);
-                tv.setCompoundDrawablePadding(dp(7));
+                iconShown = true;
             }
         } catch (Exception ignored) {
+        }
+        if (!iconShown) {
+            tv.setText(label);
         }
         tv.setFocusable(true);
         tv.setBackground(pillSelector());

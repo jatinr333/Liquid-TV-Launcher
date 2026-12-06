@@ -363,15 +363,21 @@ public class MainActivity extends Activity {
         tv.setTextSize(15);
         tv.setTextColor(Color.WHITE);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(14), dp(10), dp(14), dp(10));
-        tv.setMinWidth(dp(48));
-        tv.setMinHeight(dp(44));
+        tv.setPadding(dp(10), dp(7), dp(10), dp(7));
+        tv.setMinWidth(dp(52));
+        tv.setMinHeight(dp(46));
         boolean iconShown = false;
         try {
             android.graphics.drawable.Drawable icon = getResources().getDrawable(iconRes, null);
             if (icon != null) {
                 icon.setTint(Color.WHITE);
-                tv.setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null);
+                // Fill the pill: draw the icon at 32dp instead of its 24dp
+                // intrinsic size, so the glyph (which itself only spans
+                // ~3..21 of the 24dp viewport) does not sit small in
+                // a field of padding.
+                int iconSize = dp(32);
+                icon.setBounds(0, 0, iconSize, iconSize);
+                tv.setCompoundDrawables(icon, null, null, null);
                 iconShown = true;
             }
         } catch (Exception ignored) {

@@ -94,7 +94,6 @@ public class MainActivity extends Activity {
     private static final String KEY_SOUNDS = "ui_sounds";
     private static final String KEY_CLOCK_24 = "clock_24";
     private static final String KEY_GRADIENT = "gradient_style";
-    private static final String KEY_APP_ART = "app_art"; // focused-app background artwork
     private static final String KEY_PHOTO_AUTO = "photo_auto";
 
     private static final int[] PHOTO_SECS = {0, 30, 60, 300, 3600};
@@ -137,17 +136,6 @@ public class MainActivity extends Activity {
     private int photoPos = -1;
     private boolean photoShown;
 
-    // Per-app dynamic background artwork (dock focus crossfade), layered
-    // above the aurora backdrop and below the HUD. Two buffers alternate
-    // so transitions crossfade instead of flickering.
-    private ImageView appArtA;
-    private ImageView appArtB;
-    private boolean appArtShowingB;
-    private String lastAppArtPkg;
-    private int appArtPos;
-
-    private TextView dockIndexTv;
-
     private TextView greetingTv;
     private TextView clockTv;
     private TextView dateTv;
@@ -167,7 +155,6 @@ public class MainActivity extends Activity {
     private TextView soundsRowValue;
     private TextView clockRowValue;
     private TextView gradientRowValue;
-    private TextView appArtRowValue;
     private TextView photoAutoRowValue;
 
     private GradientDrawable dockScrimGradient;
@@ -258,13 +245,6 @@ public class MainActivity extends Activity {
         photoA.setAlpha(0f);
         photoB.setAlpha(0f);
         root.addView(aurora);
-
-        appArtA = makePhotoView();
-        appArtB = makePhotoView();
-        appArtA.setAlpha(0f);
-        appArtB.setAlpha(0f);
-        root.addView(appArtA);
-        root.addView(appArtB);
 
         dimView = new View(this);
         dimView.setBackgroundColor(Color.BLACK);
@@ -384,17 +364,6 @@ public class MainActivity extends Activity {
         hintParams.setMargins(dp(56), 0, 0, dp(124));
         prepareStartup(hudHint, 0, dp(10));
         root.addView(hudHint, hintParams);
-
-        // Dock position indicator (dots), bottom-right mirror of the hint.
-        dockIndexTv = makeText(11, Color.parseColor("#8FA9C9"), false);
-        dockIndexTv.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams idxParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        idxParams.gravity = Gravity.BOTTOM | Gravity.RIGHT;
-        idxParams.setMargins(0, 0, dp(56), dp(124));
-        dockIndexTv.setLayoutParams(idxParams);
-        dockIndexTv.setVisibility(View.GONE);
-        root.addView(dockIndexTv);
 
         photoCaptionTv = makeText(13, Color.WHITE, false);
         photoCaptionTv.setPadding(dp(14), dp(6), dp(14), dp(6));
@@ -870,7 +839,8 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(112), dp(63));
             lp.setMargins(dp(7), 0, dp(7), 0);
             card.setLayoutParams(lp);
-            card.setBackground(cardSelector());
+            // No card background: borderless full-size icon only (focus is
+            // shown by scale + lift + sheen, like the drawer tiles).
             card.setElevation(dp(2));
             try {
                 card.setOutlineSpotShadowColor(Color.parseColor("#66B3FF"));
@@ -882,7 +852,7 @@ public class MainActivity extends Activity {
             ensureArt(item);
             ImageView art = new ImageView(this);
             art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            art.setPadding(dp(14), dp(9), dp(14), dp(9));
+            art.setPadding(dp(4), dp(4), dp(4), dp(4));
             if (item.art != null) {
                 art.setImageDrawable(item.art);
             }
@@ -944,8 +914,8 @@ public class MainActivity extends Activity {
                                     .setInterpolator(new OvershootInterpolator(1.2f)).start();
                             other.setElevation(dp(2));
                         }
-                        updateDockIndicator(focusedIdx);
-                        showAppArtwork(item);
+                        // Wallpaper (aurora gradient or family photo) always
+                        // stays behind the dock — no full-screen app artwork.
                         // No overlay pill: the card's own selector + scale shows focus.
                     }
                     v.setElevation(hasFocus ? dp(22) : dp(2));
@@ -997,27 +967,6 @@ public class MainActivity extends Activity {
 
     private int animMs(int ms) {
         return animationsOn() ? ms : 0;
-    }
-
-    /** Bottom-right dot indicator for the focused dock position. */
-    private void updateDockIndicator(int focusedIdx) {
-        if (dockIndexTv == null) {
-            return;
-        }
-        int n = dockApps.size();
-        if (n <= 1) {
-            dockIndexTv.setVisibility(View.GONE);
-            return;
-        }
-        StringBuilder sb = new StringBuilder(n * 2);
-        for (int i = 0; i < n; i++) {
-            if (i > 0) {
-                sb.append(' ');
-            }
-            sb.append(i == focusedIdx ? "●" : "○");
-        }
-        dockIndexTv.setText(sb.toString());
-        dockIndexTv.setVisibility(View.VISIBLE);
     }
 
     private void focusFirstDockCard() {
@@ -1125,7 +1074,7 @@ public class MainActivity extends Activity {
                     .setDuration(fallback)
                     .setInterpolator(new AccelerateInterpolator()).start();
             View[] hud = {hudDockWrap, hudButtons, greetingTv, clockTv, dateTv,
-                    hudHint, pillFocusLabel, dockIndexTv};
+                    hudHint, pillFocusLabel};
             for (View v : hud) {
                 if (v != null) {
                     v.animate().alpha(0f).setDuration(fallback).start();
@@ -1322,7 +1271,7 @@ public class MainActivity extends Activity {
 
         // HUD fades under the flight (same set fadeHud(1f) restores on resume).
         View[] hud = {hudDockWrap, hudButtons, greetingTv, clockTv, dateTv,
-                hudHint, pillFocusLabel, dockIndexTv};
+                hudHint, pillFocusLabel};
         for (View v : hud) {
             if (v != null) {
                 v.animate().alpha(0f).setDuration(animMs(300)).start();
@@ -2102,9 +2051,6 @@ public class MainActivity extends Activity {
         gradientRowValue = makeSettingRow(col, "Wallpaper gradient", new View.OnClickListener() {
             @Override public void onClick(View v) { cycleGradient(); }
         });
-        appArtRowValue = makeSettingRow(col, "App artwork", new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleAppArt(); }
-        });
         soundsRowValue = makeSettingRow(col, "UI sounds", new View.OnClickListener() {
             @Override public void onClick(View v) { toggleSounds(); }
         });
@@ -2217,7 +2163,6 @@ public class MainActivity extends Activity {
         photoAutoRowValue.setText(prefs.getBoolean(KEY_PHOTO_AUTO, true) ? "On" : "Off");
         int g = prefs.getInt(KEY_GRADIENT, 0);
         gradientRowValue.setText(GRADIENT_STYLES[Math.max(0, Math.min(g, GRADIENT_STYLES.length - 1))]);
-        appArtRowValue.setText(prefs.getBoolean(KEY_APP_ART, true) ? "On" : "Off");
     }
 
     private String photoSecsLabel(int secs) {
@@ -2270,23 +2215,6 @@ public class MainActivity extends Activity {
                 .apply();
         refreshSettingValues();
         applyParticlePref();
-    }
-
-    /** Dynamic per-app background artwork on/off. Off leaves the aurora
-     *  gradient as the wallpaper; a showing family photo still wins. */
-    private void toggleAppArt() {
-        boolean on = !prefs.getBoolean(KEY_APP_ART, true);
-        prefs.edit().putBoolean(KEY_APP_ART, on).apply();
-        refreshSettingValues();
-        if (!on) {
-            hideAppArtwork();
-        } else if (dockRow != null) {
-            View focused = dockRow.findFocus();
-            int idx = focused != null ? dockRow.indexOfChild(focused) : -1;
-            if (idx >= 0 && idx < dockApps.size()) {
-                showAppArtwork(dockApps.get(idx));
-            }
-        }
     }
 
     private void toggleSounds() {
@@ -2485,7 +2413,6 @@ public class MainActivity extends Activity {
     }
 
     private void applyPhotoBitmap(Bitmap bmp, int accent, String caption) {
-        hideAppArtwork(); // the family photo is the wallpaper again
         if (aurora != null) {
             aurora.setBackdropVisible(false); // motes only, over the photo
         }
@@ -2528,64 +2455,6 @@ public class MainActivity extends Activity {
         }
         startKenBurns(incoming);
         photoShown = true;
-    }
-
-    /**
-     * Dynamic per-app background: crossfades the focused dock app's artwork
-     * (leanback banner/icon) in full-screen behind the HUD, with a gentle
-     * settle-zoom during the fade and a slow Ken Burns drift after it.
-     * Two alternating buffers crossfade so rapid D-pad movement never
-     * flickers to black. A slideshow photo, when one is showing, always
-     * wins — family photos are the wallpaper; app art fills the aurora
-     * backdrop instead.
-     */
-    private void showAppArtwork(AppItem item) {
-        if (item == null || item.art == null || photoShown) {
-            return;
-        }
-        if (!appArtEnabled()) {
-            return; // user turned dynamic app backgrounds off: gradient stays
-        }
-        if (item.pkg.equals(lastAppArtPkg)) {
-            return;
-        }
-        lastAppArtPkg = item.pkg;
-        ImageView incoming = appArtShowingB ? appArtA : appArtB;
-        ImageView outgoing = appArtShowingB ? appArtB : appArtA;
-        appArtShowingB = !appArtShowingB;
-        incoming.animate().cancel();
-        outgoing.animate().cancel();
-        incoming.setImageDrawable(item.art);
-        incoming.setTag(item.pkg);
-        incoming.setAlpha(0f);
-        incoming.setScaleX(1.07f);
-        incoming.setScaleY(1.07f);
-        incoming.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setDuration(animMs(550))
-                .setInterpolator(new DecelerateInterpolator())
-                .setListener(new AnimatorListenerAdapter() {
-                    @Override public void onAnimationEnd(Animator animation) {
-                        if (item.pkg.equals(incoming.getTag()) && !photoShown) {
-                            startKenBurns(incoming, appArtPos++);
-                        }
-                    }
-                }).start();
-        outgoing.animate().alpha(0f).setDuration(animMs(550)).start();
-    }
-
-    private boolean appArtEnabled() {
-        return prefs == null || prefs.getBoolean(KEY_APP_ART, true);
-    }
-
-    /** Fades app artwork out (a slideshow photo is taking over). */
-    private void hideAppArtwork() {
-        lastAppArtPkg = null;
-        if (appArtA != null) {
-            appArtA.animate().alpha(0f).setDuration(animMs(450)).start();
-        }
-        if (appArtB != null) {
-            appArtB.animate().alpha(0f).setDuration(animMs(450)).start();
-        }
     }
 
     private Bitmap decodeSampled(File file, int reqW, int reqH) {
@@ -2971,7 +2840,7 @@ public class MainActivity extends Activity {
     private void fadeHud(float alpha) {
         // clockTv too: the launch transition fades it, and without this the
         // clock would come back invisible after returning from an app.
-        View[] views = {hudDockWrap, hudButtons, greetingTv, clockTv, dateTv, hudHint, dockIndexTv};
+        View[] views = {hudDockWrap, hudButtons, greetingTv, clockTv, dateTv, hudHint};
         for (View v : views) {
             if (v != null) {
                 v.animate().cancel();

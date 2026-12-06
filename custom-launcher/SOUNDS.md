@@ -6,6 +6,9 @@ Myinstants:
 - `ps5_tick.wav` — "Ps5 Scroll" (`/en/instant/ps5-scroll-78882`)
 - `ps5_select.wav` — "Ps5 Selection Button" (`/en/instant/ps5-selection-button-64765`)
 - `ps5_back.wav` — "Ps5 Back Button" (`/en/instant/ps5-back-button-97156`)
+- `ps5_start.mp3` — the startup cue played over the splash wordmark
+  (user-supplied short excerpt of the PS5 system startup sound), played
+  through `MediaPlayer` on `USAGE_MEDIA` and gated by the UI sounds toggle.
 
 They are decoded to 44.1 kHz / 16-bit / mono PCM, trimmed, and peak-normalised
 to about -3 dBFS so the three cues sit together. Playback uses Android's

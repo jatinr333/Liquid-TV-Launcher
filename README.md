@@ -134,9 +134,10 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
 - **Motion & photo choreography:** Ken Burns zoom/pan (1.0→1.07×) per photo,
   adaptive scrim/mote tint sampled from each photo, EXIF/filename caption
   pill, gliding focus pill with breathing glow + sheen sweep, staggered dock
-  entrance, a once-per-launch startup sequence (XFIRE splash wordmark fades
-  in over black and lifts away, then the aurora fades in, greeting/clock/date
-  drop in staggered, top-right icon pills cascade in, hint rises last),
+  entrance, a once-per-launch startup sequence (breathing XFIRE wordmark
+  with the startup sound over black, lifts away, then the aurora fades in,
+  greeting/clock/date drop in staggered, top-right icon pills cascade in,
+  hint rises last),
   D-pad parallax + velocity boosts in the aurora, cinematic launch
   zoom, All Apps expand/stagger, slide-in side drawers with 65% photo dim,
   minute-flip clock, and a 20 s idle Pure Frame auto-hide (clock stays).

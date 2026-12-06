@@ -22,6 +22,7 @@ import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.media.AudioAttributes;
 import android.media.ExifInterface;
+import android.media.MediaPlayer;
 import android.media.SoundPool;
 import android.bluetooth.BluetoothAdapter;
 import android.net.wifi.WifiManager;
@@ -175,6 +176,8 @@ public class MainActivity extends Activity {
     // Startup splash (cold launch only): black backdrop + XFIRE wordmark.
     private FrameLayout splashView;
     private TextView splashWord;
+    private AnimatorSet breathingAnimator;
+    private MediaPlayer startupPlayer;
 
     // Focus label shown above the icon-only top-right pills.
     private TextView pillFocusLabel;
@@ -2371,6 +2374,97 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------- startup
 
+    /** Breathing loop for the splash wordmark: gentle scale + alpha pulse. */
+    private void startBreathingLogo() {
+        stopBreathingLogo();
+        if (splashWord == null) {
+            return;
+        }
+        ObjectAnimator scaleX = ObjectAnimator.ofFloat(splashWord, "scaleX", 1f, 1.07f);
+        ObjectAnimator scaleY = ObjectAnimator.ofFloat(splashWord, "scaleY", 1f, 1.07f);
+        ObjectAnimator alpha = ObjectAnimator.ofFloat(splashWord, "alpha", 1f, 0.8f);
+        for (ObjectAnimator child : new ObjectAnimator[]{scaleX, scaleY, alpha}) {
+            child.setDuration(1400);
+            child.setInterpolator(new AccelerateDecelerateInterpolator());
+            child.setRepeatMode(ValueAnimator.REVERSE);
+            child.setRepeatCount(ValueAnimator.INFINITE);
+        }
+        breathingAnimator = new AnimatorSet();
+        breathingAnimator.playTogether(scaleX, scaleY, alpha);
+        breathingAnimator.start();
+    }
+
+    private void stopBreathingLogo() {
+        if (breathingAnimator != null) {
+            breathingAnimator.cancel();
+            breathingAnimator = null;
+        }
+    }
+
+    /** Plays the ~3.6s startup cue (res/raw/ps5_start.mp3) on the media
+     *  stream, so the remote volume controls it; respects the UI sounds
+     *  toggle. Released on completion, on pause, and on destroy. */
+    private void playStartupSound() {
+        if (!soundOn() || startupPlayer != null) {
+            return;
+        }
+        try {
+            android.content.res.AssetFileDescriptor fd =
+                    getResources().openRawResourceFd(R.raw.ps5_start);
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build());
+            mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+            fd.close();
+            mp.setLooping(false);
+            mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                @Override public void onPrepared(MediaPlayer p) {
+                    try {
+                        p.start();
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override public void onCompletion(MediaPlayer p) {
+                    p.release();
+                    if (startupPlayer == p) {
+                        startupPlayer = null;
+                    }
+                }
+            });
+            mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override public boolean onError(MediaPlayer p, int what, int extra) {
+                    p.release();
+                    if (startupPlayer == p) {
+                        startupPlayer = null;
+                    }
+                    return true;
+                }
+            });
+            startupPlayer = mp;
+            mp.prepareAsync();
+        } catch (Exception ignored) {
+            startupPlayer = null;
+        }
+    }
+
+    private void stopStartupSound() {
+        if (startupPlayer != null) {
+            try {
+                startupPlayer.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                startupPlayer.release();
+            } catch (Exception ignored) {
+            }
+            startupPlayer = null;
+        }
+    }
+
     /**
      * Cold-start sequence, played once from the first onResume (after
      * fadeHud(1f) has run, so its container fades do not clash): the splash
@@ -2398,14 +2492,25 @@ public class MainActivity extends Activity {
             }
             return;
         }
-        // Splash: wordmark in, hold, then the whole splash lifts away.
+        // Splash: startup sound starts with the wordmark fading in; the
+        // wordmark then breathes (scale + alpha pulse) while the ~3.6s cue
+        // plays, and the whole splash lifts away into the cascade.
+        playStartupSound();
         splashWord.setAlpha(0f);
+        splashWord.setScaleX(1f);
+        splashWord.setScaleY(1f);
         splashWord.animate().alpha(1f).setStartDelay(150).setDuration(450)
-                .setInterpolator(new DecelerateInterpolator()).start();
-        splashView.animate().alpha(0f).setStartDelay(900).setDuration(500)
+                .setInterpolator(new DecelerateInterpolator())
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(Animator animation) {
+                        startBreathingLogo();
+                    }
+                }).start();
+        splashView.animate().alpha(0f).setStartDelay(2600).setDuration(700)
                 .setInterpolator(new AccelerateInterpolator())
                 .setListener(new AnimatorListenerAdapter() {
                     @Override public void onAnimationEnd(Animator animation) {
+                        stopBreathingLogo();
                         splashView.setVisibility(View.GONE);
                         runStartupCascade();
                     }
@@ -2552,6 +2657,8 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(clockRunnable);
         handler.removeCallbacks(photoRunnable);
         handler.removeCallbacks(idleRunnable);
+        stopBreathingLogo();
+        stopStartupSound();
         super.onPause();
     }
 
@@ -2566,6 +2673,8 @@ public class MainActivity extends Activity {
             } catch (Exception ignored) {
             }
         }
+        stopBreathingLogo();
+        stopStartupSound();
         super.onDestroy();
     }
 

@@ -137,10 +137,17 @@ public class HomeKeyService extends AccessibilityService {
                 handler.postDelayed(relaunch, RELAUNCH_DELAY_MS);
             } else if (AMAZON_LAUNCHER.contentEquals(pkg)
                     || "com.amazon.tv.settings".contentEquals(pkg)
-                    || "com.amazon.tv.settings.v2".contentEquals(pkg)) {
+                    || "com.amazon.tv.settings.v2".contentEquals(pkg)
+                    || "com.amazon.venezia".contentEquals(pkg)) {
                 // Settings shares the Amazon launcher package on Fire OS, and
                 // ACTION_SETTINGS briefly trampolines through HomeActivity_vNext.
                 // Cancel any redirect that the trampoline scheduled.
+                // Appstore also trampolines through Amazon Home and its tab can
+                // take a while to load: renew the suppression whenever its
+                // window appears so the hijack does not cut it short.
+                if ("com.amazon.venezia".contentEquals(pkg)) {
+                    suppressUntil = SystemClock.uptimeMillis() + 120000;
+                }
                 handler.removeCallbacks(relaunch);
             }
         }

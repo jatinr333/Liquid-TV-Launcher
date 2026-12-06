@@ -102,11 +102,11 @@ public class MainActivity extends Activity {
     };
 
     private static final String[] FIRE_TV_TITLES = {
-            "HDMI Inputs", "Live TV", "TV Settings", "Amazon Home", "About this TV"
+            "HDMI Inputs", "Live TV", "Appstore", "TV Settings", "Amazon Home", "About this TV"
     };
     private static final String[] FIRE_TV_SUBS = {
-            "HDMI 1/2/3 · Composite", "Built-in tuner & guide", "Fire TV settings grid",
-            "Switch back to Amazon home", "Device info & storage"
+            "HDMI 1/2/3 · Composite", "Built-in tuner & guide", "Amazon apps & games",
+            "Fire TV settings grid", "Switch back to Amazon home", "Device info & storage"
     };
 
     private SharedPreferences prefs;
@@ -954,6 +954,7 @@ public class MainActivity extends Activity {
         }
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         playSelect();
+        pauseRedirectFor(item.pkg);
         final View card = dockRow != null ? dockRow.findViewWithTag(item.pkg) : null;
         if (animationsOn() && card != null) {
             // Cinematic launch: focused card zooms up, rest of HUD fades out.
@@ -985,6 +986,17 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Amazon Appstore is not a standalone store UI on Fire TV: its launcher
+     * activity opens Amazon Home on the Games/Apps tab. Pause the Home
+     * redirect so that tab can actually appear instead of bouncing to Xfire.
+     */
+    private void pauseRedirectFor(String pkg) {
+        if ("com.amazon.venezia".equals(pkg)) {
+            HomeKeyService.suppressRedirect(120000);
+        }
+    }
+
     // ------------------------------------------------------------- Fire TV opts
 
     private void launchPackage(String pkg, String label) {
@@ -1000,6 +1012,7 @@ public class MainActivity extends Activity {
             }
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
             playSelect();
+            pauseRedirectFor(pkg);
             startActivity(intent);
         } catch (Exception e) {
             toast("Could not open " + label);
@@ -1277,7 +1290,7 @@ public class MainActivity extends Activity {
         col.addView(title);
 
         TextView sub = makeText(15, Color.parseColor("#AFC9EC"), false);
-        sub.setText("Inputs, Live TV and system shortcuts for this TV");
+        sub.setText("Inputs, Appstore and system shortcuts for this TV");
         LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         subParams.setMargins(0, dp(4), 0, dp(8));
@@ -1312,9 +1325,12 @@ public class MainActivity extends Activity {
                         launchPackage("com.amazon.tv.livetv", "Live TV");
                         break;
                     case 2:
-                        openTvSettings();
+                        launchPackage("com.amazon.venezia", "Appstore");
                         break;
                     case 3:
+                        openTvSettings();
+                        break;
+                    case 4:
                         openAmazonHome();
                         break;
                     default:
@@ -2010,6 +2026,20 @@ public class MainActivity extends Activity {
             }
         }
         super.onDestroy();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        // D-pad navigation is consumed by the focus system before onKeyDown,
+        // so wake/reset the idle HUD here where every key is seen first.
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (hudHidden) {
+                resetIdleTimer();
+                return true;
+            }
+            resetIdleTimer();
+        }
+        return super.dispatchKeyEvent(event);
     }
 
     @Override

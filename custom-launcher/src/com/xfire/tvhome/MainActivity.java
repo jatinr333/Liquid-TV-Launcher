@@ -1008,7 +1008,7 @@ public class MainActivity extends Activity {
 
     private void openTvSettings() {
         playSelect();
-        HomeKeyService.suppressRedirect(6000);
+        HomeKeyService.suppressRedirect(10000);
         // Fire OS keeps the real settings grid inside the launcher package.
         // Start it by component so ACTION_SETTINGS cannot trampoline through
         // HomeActivity_vNext and get caught by the Home redirect.
@@ -1038,6 +1038,9 @@ public class MainActivity extends Activity {
     }
 
     private void openAmazonHome() {
+        // This tile is the escape hatch back to Amazon's own home screen.
+        // Pause the redirect long enough to use it; a later Home press resumes.
+        HomeKeyService.suppressRedirect(8000);
         try {
             Intent i = new Intent();
             i.setComponent(new ComponentName("com.amazon.tv.launcher",

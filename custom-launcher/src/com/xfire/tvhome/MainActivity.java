@@ -145,12 +145,6 @@ public class MainActivity extends Activity {
     private View fireTvCol;
     private Animator kenBurnsAnimator;
     private boolean hudHidden;
-    private View focusPill;
-    private ValueAnimator pillAnimator;
-    private ValueAnimator breatheAnimator;
-    private float pillLeft;
-    private float pillWidthVal;
-    private boolean pillInitialized;
     private View dimView;
     private int lastClockMinute = -1;
 
@@ -278,6 +272,12 @@ public class MainActivity extends Activity {
         buttons.addView(makePill("Settings", R.drawable.ic_gear, new View.OnClickListener() {
             @Override public void onClick(View v) { openSettings(); }
         }));
+        buttons.addView(makePill("Original Settings", R.drawable.ic_gear, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                hidePanels();
+                openTvSettings();
+            }
+        }));
         topBar.addView(buttons);
 
         // Bottom dock.
@@ -322,13 +322,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dockWrap.addView(dockScroll);
 
-        focusPill = new View(this);
-        focusPill.setBackground(focusedCardDrawable());
-        focusPill.setVisibility(View.INVISIBLE);
-        FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(0, dp(122));
-        pillParams.topMargin = dp(64);
-        focusPill.setLayoutParams(pillParams);
-        dockWrap.addView(focusPill);
+        // No overlay focus pill: each card's own selector + scale shows focus.
 
         root.addView(buildDrawerPanel());
         root.addView(buildFireTvPanel());
@@ -713,18 +707,14 @@ public class MainActivity extends Activity {
 
     private void buildDock() {
         dockRow.removeAllViews();
-        pillInitialized = false;
-        if (focusPill != null) {
-            focusPill.setVisibility(View.INVISIBLE);
-        }
         boolean labelsAlways = prefs.getInt(KEY_LABELS, 1) == 0;
         for (int idx = 0; idx < dockApps.size(); idx++) {
             final AppItem item = dockApps.get(idx);
             FrameLayout card = new FrameLayout(this);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(196), dp(110));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(168), dp(94));
             lp.setMargins(dp(10), 0, dp(10), 0);
             card.setLayoutParams(lp);
-            card.setBackground(rounded(Color.parseColor("#B30B1A2E"), Color.parseColor("#1FFFFFFF"), 1, 22));
+            card.setBackground(cardSelector());
             card.setElevation(dp(2));
             try {
                 card.setOutlineSpotShadowColor(Color.parseColor("#66B3FF"));
@@ -736,7 +726,7 @@ public class MainActivity extends Activity {
             ensureArt(item);
             ImageView art = new ImageView(this);
             art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            art.setPadding(dp(24), dp(16), dp(24), dp(16));
+            art.setPadding(dp(20), dp(13), dp(20), dp(13));
             if (item.art != null) {
                 art.setImageDrawable(item.art);
             }
@@ -782,12 +772,12 @@ public class MainActivity extends Activity {
                         if (aurora != null) {
                             aurora.boostVelocity();
                         }
-                        moveFocusPill(v);
+                        // No overlay pill: the card's own selector + scale shows focus.
                     }
                     v.setElevation(hasFocus ? dp(16) : dp(2));
                     v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                    v.animate().scaleX(hasFocus ? 1.10f : 1f)
-                            .scaleY(hasFocus ? 1.10f : 1f).setDuration(animMs(180))
+                    v.animate().scaleX(hasFocus ? 1.22f : 1f)
+                            .scaleY(hasFocus ? 1.22f : 1f).setDuration(animMs(180))
                             .setInterpolator(new OvershootInterpolator(1.3f))
                             .setListener(new AnimatorListenerAdapter() {
                                 @Override public void onAnimationEnd(Animator animation) {
@@ -824,109 +814,6 @@ public class MainActivity extends Activity {
                             card.setLayerType(View.LAYER_TYPE_NONE, null);
                         }
                     }).start();
-        }
-    }
-
-    /** Glides the shared focus frame horizontally to the newly focused card. */
-    private void moveFocusPill(View card) {
-        if (focusPill == null || card == null) {
-            return;
-        }
-        int maxScroll = Math.max(0, dockRow.getWidth() - dockScroll.getWidth());
-        int finalScroll = Math.max(0, Math.min(card.getLeft() - dp(48), maxScroll));
-        final int targetLeft = card.getLeft() - finalScroll - dp(6);
-        final int targetWidth = card.getWidth() + dp(12);
-        final int targetTop = card.getTop() - dp(6);
-        final int targetHeight = card.getHeight() + dp(12);
-        if (pillAnimator != null) {
-            pillAnimator.cancel(); // listener normalizes layout to the old target
-            pillAnimator = null;
-        }
-        focusPill.setVisibility(View.VISIBLE);
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) focusPill.getLayoutParams();
-        if (!pillInitialized || !animationsOn()) {
-            lp.width = targetWidth;
-            lp.leftMargin = targetLeft;
-            focusPill.setLayoutParams(lp);
-            focusPill.setScaleX(1f);
-            focusPill.setTranslationX(0f);
-            focusPill.setPivotX(0f);
-            pillLeft = targetLeft;
-            pillWidthVal = targetWidth;
-            pillInitialized = true;
-            startBreathingGlow();
-            return;
-        }
-        // Transform-only glide: normalize any in-flight transform into layout
-        // bounds once, then animate translation/scale (no per-frame relayout).
-        final int startLeft = Math.round(lp.leftMargin + focusPill.getTranslationX());
-        final int startWidth = Math.round(lp.width * focusPill.getScaleX());
-        final int layoutWidth = Math.max(startWidth, targetWidth);
-        lp.width = layoutWidth;
-        lp.leftMargin = startLeft;
-        lp.height = targetHeight;
-        lp.topMargin = targetTop;
-        focusPill.setLayoutParams(lp);
-        focusPill.setPivotX(0f);
-        focusPill.setScaleX(layoutWidth == 0 ? 1f : startWidth / (float) layoutWidth);
-        focusPill.setTranslationX(0f);
-        pillLeft = targetLeft;
-        pillWidthVal = targetWidth;
-        ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(animMs(180));
-        anim.setInterpolator(new PathInterpolator(0.4f, 0f, 0.2f, 1f)); // Material fast-out-slow-in
-        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-            @Override public void onAnimationUpdate(ValueAnimator a) {
-                float t = (Float) a.getAnimatedValue();
-                focusPill.setTranslationX((targetLeft - startLeft) * t);
-                focusPill.setScaleX((startWidth + (targetWidth - startWidth) * t) / (float) layoutWidth);
-            }
-        });
-        anim.addListener(new AnimatorListenerAdapter() {
-            private void normalize() {
-                FrameLayout.LayoutParams p = (FrameLayout.LayoutParams) focusPill.getLayoutParams();
-                p.width = targetWidth;
-                p.leftMargin = targetLeft;
-                p.height = targetHeight;
-                p.topMargin = targetTop;
-                focusPill.setLayoutParams(p);
-                focusPill.setScaleX(1f);
-                focusPill.setTranslationX(0f);
-            }
-            @Override public void onAnimationEnd(Animator animation) { normalize(); }
-            @Override public void onAnimationCancel(Animator animation) { normalize(); }
-        });
-        pillAnimator = anim;
-        anim.start();
-        startBreathingGlow();
-    }
-
-    private void startBreathingGlow() {
-        if (breatheAnimator != null || !animationsOn() || focusPill == null) {
-            return;
-        }
-        breatheAnimator = ValueAnimator.ofFloat(0.85f, 0.45f);
-        breatheAnimator.setDuration(1400);
-        breatheAnimator.setInterpolator(new AccelerateDecelerateInterpolator());
-        breatheAnimator.setRepeatMode(ValueAnimator.REVERSE);
-        breatheAnimator.setRepeatCount(ValueAnimator.INFINITE);
-        breatheAnimator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-            @Override public void onAnimationUpdate(ValueAnimator a) {
-                if (focusPill != null) {
-                    focusPill.setAlpha((Float) a.getAnimatedValue());
-                }
-            }
-        });
-        breatheAnimator.start();
-    }
-
-    private void stopBreathingGlow() {
-        if (breatheAnimator != null) {
-            breatheAnimator.cancel();
-            breatheAnimator = null;
-            if (focusPill != null) {
-                focusPill.setAlpha(1f);
-            }
         }
     }
 
@@ -1037,7 +924,7 @@ public class MainActivity extends Activity {
     }
 
     private void openTvSettings() {
-        playSelect();
+        // Callers play the select sound; don't double it here.
         HomeKeyService.suppressRedirect(10000);
         // Fire OS keeps the real settings grid inside the launcher package.
         // Start it by component so ACTION_SETTINGS cannot trampoline through
@@ -1145,9 +1032,9 @@ public class MainActivity extends Activity {
         col.addView(headerDivider, dividerParams);
 
         drawerGrid = new GridView(this);
-        drawerGrid.setNumColumns(5);
-        drawerGrid.setHorizontalSpacing(dp(16));
-        drawerGrid.setVerticalSpacing(dp(16));
+        drawerGrid.setNumColumns(6);
+        drawerGrid.setHorizontalSpacing(dp(12));
+        drawerGrid.setVerticalSpacing(dp(12));
         drawerGrid.setPadding(0, dp(18), 0, 0);
         drawerGrid.setSelector(cardSelector());
         drawerGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
@@ -1184,13 +1071,13 @@ public class MainActivity extends Activity {
             Holder holder;
             if (convertView == null) {
                 card = new FrameLayout(MainActivity.this);
-                // 5 columns in the 780dp-wide grid area: (780 - 4*16) / 5 = 143dp.
+                // 6 columns in the 780dp-wide grid area: (780 - 5*12) / 6 = 120dp.
                 // Cards must match the column width or GridView clips/overlaps them.
-                card.setLayoutParams(new GridView.LayoutParams(dp(143), dp(112)));
+                card.setLayoutParams(new GridView.LayoutParams(dp(120), dp(94)));
                 card.setBackground(cardSelector());
                 ImageView iv = new ImageView(MainActivity.this);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                iv.setPadding(dp(20), dp(16), dp(20), dp(16));
+                iv.setPadding(dp(24), dp(14), dp(24), dp(14));
                 card.addView(iv, new FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 TextView tv = makeText(12, Color.WHITE, true);
@@ -1225,8 +1112,8 @@ public class MainActivity extends Activity {
                         if (hasFocus) {
                             playTick();
                         }
-                        v.animate().scaleX(hasFocus ? 1.06f : 1f)
-                                .scaleY(hasFocus ? 1.06f : 1f).setDuration(140)
+                        v.animate().scaleX(hasFocus ? 1.14f : 1f)
+                                .scaleY(hasFocus ? 1.14f : 1f).setDuration(140)
                                 .setInterpolator(new DecelerateInterpolator()).start();
                     }
                 });
@@ -1345,6 +1232,7 @@ public class MainActivity extends Activity {
                         launchPackage("com.amazon.venezia", "Appstore");
                         break;
                     case 3:
+                        playSelect();
                         openTvSettings();
                         break;
                     case 4:
@@ -1357,6 +1245,7 @@ public class MainActivity extends Activity {
                             playSelect();
                             startActivity(i);
                         } catch (Exception e) {
+                            playSelect();
                             openTvSettings();
                         }
                         break;
@@ -2026,7 +1915,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        stopBreathingGlow();
         handler.removeCallbacks(clockRunnable);
         handler.removeCallbacks(photoRunnable);
         handler.removeCallbacks(idleRunnable);
@@ -2035,7 +1923,6 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
-        stopBreathingGlow();
         synchronized (soundLock) {
             try {
                 if (soundPool != null) {

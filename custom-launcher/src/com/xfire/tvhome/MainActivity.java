@@ -22,6 +22,8 @@ import android.graphics.drawable.StateListDrawable;
 import android.media.AudioAttributes;
 import android.media.ExifInterface;
 import android.media.SoundPool;
+import android.bluetooth.BluetoothAdapter;
+import android.net.wifi.WifiManager;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
@@ -84,6 +86,7 @@ public class MainActivity extends Activity {
     private static final String KEY_LABELS = "label_mode";
     private static final String KEY_PARTICLES = "particles";
     private static final String KEY_SOUNDS = "ui_sounds";
+    private static final String KEY_CLOCK_24 = "clock_24";
 
     private static final int[] PHOTO_SECS = {0, 30, 60, 300, 3600};
     private static final String[] PHOTO_SECS_LABELS = {"Off", "30 sec", "1 min", "5 min", "1 hour"};
@@ -135,6 +138,7 @@ public class MainActivity extends Activity {
     private TextView labelsRowValue;
     private TextView particlesRowValue;
     private TextView soundsRowValue;
+    private TextView clockRowValue;
 
     private GradientDrawable dockScrimGradient;
     private View hudDockWrap;
@@ -146,6 +150,17 @@ public class MainActivity extends Activity {
     private Animator kenBurnsAnimator;
     private boolean hudHidden;
     private boolean startupPlayed;
+    private boolean startupCascadeStarted;
+
+    // Startup splash (cold launch only): black backdrop + XFIRE wordmark.
+    private FrameLayout splashView;
+    private TextView splashWord;
+
+    // Focus label shown above the icon-only top-right pills.
+    private TextView pillFocusLabel;
+
+    // Quick-settings chips in the Fire TV panel (Wi-Fi, BT, anims, DNS).
+    private TextView[] qsStateTexts;
     private View dimView;
     private int lastClockMinute = -1;
 
@@ -261,8 +276,7 @@ public class MainActivity extends Activity {
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.RIGHT);
         hudButtons = buttons;
-        buttons.addView(makePill("All Apps", R.drawable.ic_grid, new View.OnClickListener() {
-            @Override public void onClick(View v) { openDrawer(); }
+        buttons.addView(makePill("All Apps", R.drawable.ic_grid, new View.OnClickListener() {            @Override public void onClick(View v) { openDrawer(); }
         }));
         buttons.addView(makePill("Next Photo", R.drawable.ic_next, new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -288,7 +302,18 @@ public class MainActivity extends Activity {
         for (int i = 0; i < buttons.getChildCount(); i++) {
             prepareStartup(buttons.getChildAt(i), dp(20), 0);
         }
-        topBar.addView(buttons);
+        // Icon-only pills need a name: the label appears above the focused
+        // pill (fade in/out) so the corner never reads as anonymous glyphs.
+        pillFocusLabel = makeText(13, Color.WHITE, true);
+        pillFocusLabel.setGravity(Gravity.END);
+        pillFocusLabel.setAlpha(0f);
+        pillFocusLabel.setPadding(0, 0, dp(8), dp(5));
+        LinearLayout buttonsWrap = new LinearLayout(this);
+        buttonsWrap.setOrientation(LinearLayout.VERTICAL);
+        buttonsWrap.setGravity(Gravity.END);
+        buttonsWrap.addView(pillFocusLabel);
+        buttonsWrap.addView(buttons);
+        topBar.addView(buttonsWrap);
 
         // Bottom dock.
         FrameLayout dockWrap = new FrameLayout(this);
@@ -338,6 +363,24 @@ public class MainActivity extends Activity {
         root.addView(buildDrawerPanel());
         root.addView(buildFireTvPanel());
         root.addView(buildSettingsPanel());
+
+        // Startup splash: solid black backdrop + wordmark, on top of
+        // everything. playStartupAnimation() fades the wordmark in, then the
+        // whole splash away, then runs the entrance cascade underneath.
+        splashView = new FrameLayout(this);
+        splashView.setBackgroundColor(Color.BLACK);
+        splashWord = new TextView(this);
+        splashWord.setText("XFIRE");
+        splashWord.setTextColor(Color.WHITE);
+        splashWord.setTextSize(54);
+        splashWord.setLetterSpacing(0.42f);
+        splashWord.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        splashWord.setGravity(Gravity.CENTER);
+        splashWord.setShadowLayer(dp(26), 0, 0, 0x663399FF);
+        splashView.addView(splashWord, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.addView(splashView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(root);
         applyParticlePref();
@@ -413,12 +456,34 @@ public class MainActivity extends Activity {
                 if (hasFocus) {
                     playTick();
                 }
+                showPillFocusLabel(label, hasFocus);
                 v.animate().scaleX(hasFocus ? 1.06f : 1f)
                         .scaleY(hasFocus ? 1.06f : 1f).setDuration(160)
                         .setInterpolator(new OvershootInterpolator(1.1f)).start();
             }
         });
         return tv;
+    }
+
+    /**
+     * Shows the pill's name above the corner while it has focus. The tag
+     * carries the owning pill's label, so when focus moves from one pill to
+     * another the new label is set first and the old pill's blur (which runs
+     * afterwards in some orders) cannot clear it.
+     */
+    private void showPillFocusLabel(String label, boolean hasFocus) {
+        if (pillFocusLabel == null) {
+            return;
+        }
+        if (hasFocus) {
+            pillFocusLabel.setText(label);
+            pillFocusLabel.setTag(label);
+            pillFocusLabel.animate().cancel();
+            pillFocusLabel.setAlpha(0f);
+            pillFocusLabel.animate().alpha(1f).setDuration(animMs(160)).start();
+        } else if (label.equals(pillFocusLabel.getTag())) {
+            pillFocusLabel.animate().alpha(0f).setDuration(animMs(200)).start();
+        }
     }
 
     // ------------------------------------------------------------- drawables
@@ -1003,6 +1068,7 @@ public class MainActivity extends Activity {
         drawerPanel.setVisibility(View.GONE);
         settingsPanel.setVisibility(View.GONE);
         fireTvPanel.setVisibility(View.VISIBLE);
+        refreshQuickToggles();
         if (fireTvCol != null) {
             fireTvCol.setTranslationX(dp(360));
             fireTvCol.animate().translationX(0f).setDuration(animMs(260))
@@ -1200,6 +1266,191 @@ public class MainActivity extends Activity {
 
     // -------------------------------------------------------------- settings
 
+    /**
+     * 2x2 quick-toggle chips (Wi-Fi, Bluetooth, animations, Private DNS).
+     * These write system settings directly, which Xfire can do because
+     * install-custom-launcher.ps1 grants WRITE_SECURE_SETTINGS once over ADB.
+     * State is re-read on every panel open; toggles that the OS refuses
+     * report a toast instead of pretending they worked.
+     */
+    private View buildQuickToggles() {
+        final String[] names = {"Wi-Fi", "Bluetooth", "Animations", "Private DNS"};
+        qsStateTexts = new TextView[names.length];
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams wrapParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wrapParams.topMargin = dp(8);
+        wrapParams.bottomMargin = dp(4);
+        for (int row = 0; row < 2; row++) {
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            for (int c = 0; c < 2; c++) {
+                final int idx = row * 2 + c;
+                LinearLayout chip = new LinearLayout(this);
+                chip.setOrientation(LinearLayout.VERTICAL);
+                chip.setGravity(Gravity.CENTER_VERTICAL);
+                chip.setFocusable(true);
+                chip.setBackground(pillSelector());
+                chip.setPadding(dp(14), dp(7), dp(14), dp(7));
+                TextView name = makeText(14, Color.WHITE, true);
+                name.setText(names[idx]);
+                TextView state = makeText(12, Color.parseColor("#8FC1FF"), false);
+                state.setText("…");
+                qsStateTexts[idx] = state;
+                chip.addView(name);
+                chip.addView(state);
+                LinearLayout.LayoutParams chipParams = new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                chipParams.setMargins(c == 0 ? 0 : dp(8), 0, c == 0 ? dp(8) : 0, dp(6));
+                chip.setLayoutParams(chipParams);
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        playSelect();
+                        toggleQuickSetting(idx);
+                    }
+                });
+                chip.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                    @Override public void onFocusChange(View v, boolean hasFocus) {
+                        if (hasFocus) {
+                            playTick();
+                        }
+                        v.animate().scaleX(hasFocus ? 1.04f : 1f)
+                                .scaleY(hasFocus ? 1.04f : 1f).setDuration(animMs(150))
+                                .setInterpolator(new OvershootInterpolator(1.2f)).start();
+                    }
+                });
+                line.addView(chip, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            }
+            wrap.addView(line, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        return wrap;
+    }
+
+    private void refreshQuickToggles() {
+        if (qsStateTexts == null) {
+            return;
+        }
+        boolean wifi = wifiEnabled();
+        boolean bt = bluetoothEnabled();
+        boolean anims = Settings.Global.getFloat(getContentResolver(),
+                Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f;
+        boolean dns = "hostname".equals(Settings.Global.getString(getContentResolver(),
+                "private_dns_mode"));
+        setState(qsStateTexts[0], wifi ? "On" : "Off", wifi);
+        setState(qsStateTexts[1], bt ? "On" : "Off", bt);
+        setState(qsStateTexts[2], anims ? "On" : "Off", anims);
+        setState(qsStateTexts[3], dns ? "AdGuard" : "Off", dns);
+    }
+
+    private void setState(TextView tv, String text, boolean on) {
+        tv.setText(text);
+        tv.setTextColor(Color.parseColor(on ? "#7CE38B" : "#8FA9C9"));
+    }
+
+    private boolean wifiEnabled() {
+        try {
+            WifiManager wm = (WifiManager) getApplicationContext()
+                    .getSystemService(WIFI_SERVICE);
+            return wm != null && wm.isWifiEnabled();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean bluetoothEnabled() {
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            return adapter != null && adapter.isEnabled();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void toggleQuickSetting(int idx) {
+        switch (idx) {
+            case 0: {
+                // Android 11+ blocks setWifiEnabled for normal apps; try it,
+                // and fall back to the Wi-Fi settings page when refused.
+                boolean want = !wifiEnabled();
+                try {
+                    WifiManager wm = (WifiManager) getApplicationContext()
+                            .getSystemService(WIFI_SERVICE);
+                    if (wm != null && wm.setWifiEnabled(want)) {
+                        toast(want ? "Wi-Fi on" : "Wi-Fi off");
+                        break;
+                    }
+                } catch (Exception ignored) {
+                }
+                toast("Opening Wi-Fi settings");
+                try {
+                    Intent i = new Intent(Settings.ACTION_WIFI_SETTINGS);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                } catch (Exception e) {
+                    toast("Wi-Fi settings not available");
+                }
+                break;
+            }
+            case 1: {
+                try {
+                    BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+                    if (adapter == null) {
+                        toast("No Bluetooth on this TV");
+                        break;
+                    }
+                    boolean want = !adapter.isEnabled();
+                    if (want) {
+                        adapter.enable();
+                    } else {
+                        adapter.disable();
+                    }
+                    toast(want ? "Bluetooth on" : "Bluetooth off");
+                } catch (Exception e) {
+                    toast("Bluetooth can't be changed from here");
+                }
+                break;
+            }
+            case 2: {
+                float want = Settings.Global.getFloat(getContentResolver(),
+                        Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f ? 0f : 1f;
+                try {
+                    Settings.Global.putFloat(getContentResolver(),
+                            Settings.Global.ANIMATOR_DURATION_SCALE, want);
+                    Settings.Global.putFloat(getContentResolver(),
+                            Settings.Global.WINDOW_ANIMATION_SCALE, want);
+                    Settings.Global.putFloat(getContentResolver(),
+                            Settings.Global.TRANSITION_ANIMATION_SCALE, want);
+                    toast(want == 0f ? "Animations off" : "Animations on");
+                } catch (Exception e) {
+                    toast("Can't change animation scale");
+                }
+                break;
+            }
+            case 3: {
+                boolean on = "hostname".equals(Settings.Global.getString(getContentResolver(),
+                        "private_dns_mode"));
+                try {
+                    Settings.Global.putString(getContentResolver(),
+                            "private_dns_mode", on ? "off" : "hostname");
+                    if (!on) {
+                        Settings.Global.putString(getContentResolver(),
+                                "private_dns_specifier", "dns.adguard-dns.com");
+                    }
+                    toast(on ? "Private DNS off" : "Private DNS: AdGuard");
+                } catch (Exception e) {
+                    toast("Can't change Private DNS");
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        refreshQuickToggles();
+    }
+
     private View buildFireTvPanel() {
         fireTvPanel = new FrameLayout(this);
         fireTvPanel.setBackgroundColor(Color.TRANSPARENT); // photo stays visible left of the drawer
@@ -1228,6 +1479,8 @@ public class MainActivity extends Activity {
         subParams.setMargins(0, dp(4), 0, dp(8));
         sub.setLayoutParams(subParams);
         col.addView(sub);
+
+        col.addView(buildQuickToggles());
 
         fireTvGrid = new GridView(this);
         fireTvGrid.setNumColumns(1);
@@ -1347,11 +1600,19 @@ public class MainActivity extends Activity {
         col.setPadding(dp(36), dp(30), dp(36), dp(30));
         col.setBackground(panelDrawable());
         settingsCol = col;
+        // Scrollable wrapper: on 1080p/low-density TVs the extra rows would
+        // otherwise run past the bottom of the panel.
+        android.widget.ScrollView settingsScroll = new android.widget.ScrollView(this);
+        settingsScroll.setFillViewport(true);
+        settingsScroll.setVerticalScrollBarEnabled(false);
+        settingsScroll.addView(col, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        settingsScroll.setBackground(null);
         FrameLayout.LayoutParams colParams = new FrameLayout.LayoutParams(
                 dp(330), ViewGroup.LayoutParams.MATCH_PARENT);
         colParams.gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
         colParams.setMargins(0, dp(24), dp(24), dp(24));
-        settingsPanel.addView(col, colParams);
+        settingsPanel.addView(settingsScroll, colParams);
 
         TextView title = makeText(22, Color.WHITE, true);
         title.setText("Xfire Settings");
@@ -1368,6 +1629,9 @@ public class MainActivity extends Activity {
         });
         soundsRowValue = makeSettingRow(col, "UI sounds", new View.OnClickListener() {
             @Override public void onClick(View v) { toggleSounds(); }
+        });
+        clockRowValue = makeSettingRow(col, "Clock format", new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleClockFormat(); }
         });
 
         addSettingAction(col, "Open Fire TV Settings", new View.OnClickListener() {
@@ -1465,6 +1729,7 @@ public class MainActivity extends Activity {
         labelsRowValue.setText(LABEL_MODES[prefs.getInt(KEY_LABELS, 1)]);
         particlesRowValue.setText(prefs.getBoolean(KEY_PARTICLES, true) ? "On" : "Off");
         soundsRowValue.setText(prefs.getBoolean(KEY_SOUNDS, true) ? "On" : "Off");
+        clockRowValue.setText(prefs.getBoolean(KEY_CLOCK_24, false) ? "24-hour" : "12-hour");
     }
 
     private String photoSecsLabel(int secs) {
@@ -1510,6 +1775,15 @@ public class MainActivity extends Activity {
         prefs.edit().putBoolean(KEY_SOUNDS, on).apply();
         refreshSettingValues();
         // No extra tick here: the settings row click already plays "select".
+    }
+
+    private void toggleClockFormat() {
+        boolean h24 = !prefs.getBoolean(KEY_CLOCK_24, false);
+        prefs.edit().putBoolean(KEY_CLOCK_24, h24).apply();
+        refreshSettingValues();
+        // -1 so updateClock() repaints immediately without the minute-flip.
+        lastClockMinute = -1;
+        updateClock();
     }
 
     private void applyParticlePref() {
@@ -1850,7 +2124,9 @@ public class MainActivity extends Activity {
         int hour = Integer.parseInt(new SimpleDateFormat("H", Locale.getDefault()).format(now));
         String greeting = hour < 12 ? "Good morning" : (hour < 17 ? "Good afternoon" : "Good evening");
         greetingTv.setText(greeting + "  ·  Xfire");
-        clockTv.setText(new SimpleDateFormat("h:mm", Locale.getDefault()).format(now));
+        clockTv.setText(new SimpleDateFormat(
+                prefs.getBoolean(KEY_CLOCK_24, false) ? "H:mm" : "h:mm",
+                Locale.getDefault()).format(now));
         dateTv.setText(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now));
         int minute = java.util.Calendar.getInstance().get(java.util.Calendar.MINUTE);
         if (lastClockMinute != -1 && minute != lastClockMinute && animationsOn()) {
@@ -1865,14 +2141,18 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------- startup
 
     /**
-     * Cold-start entrance, played once from the first onResume (after
-     * fadeHud(1f) has run, so its container fades do not clash): the aurora
+     * Cold-start sequence, played once from the first onResume (after
+     * fadeHud(1f) has run, so its container fades do not clash): the splash
+     * wordmark fades in over black, the splash lifts away, then the aurora
      * backdrop fades in, the greeting/clock/date drop in staggered, the
      * top-right icon pills cascade in, and the hint rises last. Dock cards
      * already cascade in buildDock(). Returning via Home does not replay it.
      */
     private void playStartupAnimation() {
         if (!animationsOn()) {
+            if (splashView != null) {
+                splashView.setVisibility(View.GONE);
+            }
             resetStartup(aurora);
             resetStartup(greetingTv);
             resetStartup(clockTv);
@@ -1887,6 +2167,26 @@ public class MainActivity extends Activity {
             }
             return;
         }
+        // Splash: wordmark in, hold, then the whole splash lifts away.
+        splashWord.setAlpha(0f);
+        splashWord.animate().alpha(1f).setStartDelay(150).setDuration(450)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        splashView.animate().alpha(0f).setStartDelay(900).setDuration(500)
+                .setInterpolator(new AccelerateInterpolator())
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(Animator animation) {
+                        splashView.setVisibility(View.GONE);
+                        runStartupCascade();
+                    }
+                }).start();
+    }
+
+    /** Entrance cascade underneath the splash (see playStartupAnimation). */
+    private void runStartupCascade() {
+        if (startupCascadeStarted) {
+            return;
+        }
+        startupCascadeStarted = true;
         aurora.animate().alpha(1f).setDuration(800)
                 .setInterpolator(new DecelerateInterpolator()).start();
         startupFade(greetingTv, 60);

@@ -134,22 +134,29 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
 - **Motion & photo choreography:** Ken Burns zoom/pan (1.0→1.07×) per photo,
   adaptive scrim/mote tint sampled from each photo, EXIF/filename caption
   pill, gliding focus pill with breathing glow + sheen sweep, staggered dock
-  entrance, a once-per-launch startup sequence (aurora fades in, greeting/
-  clock/date drop in staggered, top-right icon pills cascade in, hint rises
-  last), D-pad parallax + velocity boosts in the aurora, cinematic launch
+  entrance, a once-per-launch startup sequence (XFIRE splash wordmark fades
+  in over black and lifts away, then the aurora fades in, greeting/clock/date
+  drop in staggered, top-right icon pills cascade in, hint rises last),
+  D-pad parallax + velocity boosts in the aurora, cinematic launch
   zoom, All Apps expand/stagger, slide-in side drawers with 65% photo dim,
   minute-flip clock, and a 12 s idle Pure Frame auto-hide (clock stays).
   All motion respects the system animations-off setting.
 - **Fire TV options** pill: HDMI input picker/player (own TvView, like
   other Fire TV launchers), Live TV, Fire TV Settings, Amazon Home and
-  device info shortcuts tuned for Fire TV Edition sets.
+  device info shortcuts tuned for Fire TV Edition sets, plus quick-toggle
+  chips for Wi-Fi, Bluetooth, system animations and AdGuard Private DNS
+  (toggles write system settings via the ADB-granted secure-settings
+  permission; Wi-Fi falls back to the Wi-Fi settings page where Android
+  refuses direct toggling).
 - Family-photo slideshow: photos in `/sdcard/Pictures/Xfire/` crossfade
   every 30 sec / 1 min / 5 min / 1 hour (Settings pill, or **Menu** on the remote).
 - Dock defaults to Netflix/YouTube/Prime Video/Disney+/Spotify/Apple TV when
   installed; hold **OK** on any app in **All Apps** to pin it, hold **OK** on a
   dock card to unpin. **All Apps**, **Next Photo**, **Fire TV**, **Settings**
   and **Original Settings** are icon-only pills top-right (labels kept as
-  content descriptions; sliders icon for Original Settings, gear for Xfire's).
+  content descriptions and shown above the focused pill; sliders icon for
+  Original Settings, gear for Xfire's). Settings panel also has a
+  12-hour/24-hour clock toggle.
 - Declares HOME + LEANBACK_LAUNCHER and uses its own accessibility
   `HomeKeyService` for the Fire OS 8 Home-button redirect, with boot/update
   self-heal and a Settings escape so Amazon's Settings screen can open.
@@ -169,6 +176,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\install-custom-launcher.ps1
 # push photos from the photos\ folder to the TV
 powershell -ExecutionPolicy Bypass -File .\scripts\push-photos.ps1
 ```
+
+Linux/Termux works too (`bash custom-launcher/build.sh`, needs JDK 21 +
+`aapt2`/`d8`/`apksigner` and an API-35 `android.jar`), and
+`.github/workflows/build.yml` builds both APKs in CI on every push —
+pushing a `v*` tag publishes a GitHub release with `xfire.apk` and
+`TV-Settings.apk` attached.
 
 Edit the Java in `custom-launcher\src\com\Xfire\tvhome\` (`MainActivity`,
 `AuroraView`) and re-run `build.ps1` — updates install over the old APK with the

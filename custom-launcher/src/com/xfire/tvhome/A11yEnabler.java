@@ -38,13 +38,13 @@ final class A11yEnabler {
                 String next = current.isEmpty() ? SERVICE : current + ":" + SERVICE;
                 Settings.Secure.putString(ctx.getContentResolver(),
                         Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, next);
-                Log.e(TAG, "a11y service added: " + next);
+                HomeKeyService.d("a11y service added: " + next);
             }
             if (Settings.Secure.getInt(ctx.getContentResolver(),
                     Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) {
                 Settings.Secure.putInt(ctx.getContentResolver(),
                         Settings.Secure.ACCESSIBILITY_ENABLED, 1);
-                Log.e(TAG, "accessibility enabled");
+                HomeKeyService.d("accessibility enabled");
             }
         } catch (Exception e) {
             Log.e(TAG, "cannot re-arm a11y (grant WRITE_SECURE_SETTINGS)", e);

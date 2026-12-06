@@ -26,8 +26,14 @@ PROJ="${1:-$SCRIPT_DIR}"
 case "$PROJ" in /*) ;; *) PROJ="$(cd "$ROOT/$PROJ" && pwd)" ;; esac
 APK_NAME="${2:-xfire.apk}"
 
-SDK_ROOT="${ANDROID_SDK_ROOT:-$ROOT/tools/android-sdk}"
-BT_DIR="" ; [ -d "$SDK_ROOT/build-tools/35.0.0" ] && BT_DIR="$SDK_ROOT/build-tools/35.0.0"
+# Tool root: repo tools/ first, then ANDROID_SDK_ROOT/ANDROID_HOME (CI, or a
+# system SDK install). Probed for build-tools 35.0.0 wherever it lives.
+SDK_ROOT=""
+for cand in "$ROOT/tools/android-sdk" "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}"; do
+    [ -n "$cand" ] && [ -d "$cand/build-tools/35.0.0" ] && SDK_ROOT="$cand" && break
+done
+[ -z "$SDK_ROOT" ] && SDK_ROOT="$ROOT/tools/android-sdk"
+BT_DIR=""; [ -d "$SDK_ROOT/build-tools/35.0.0" ] && BT_DIR="$SDK_ROOT/build-tools/35.0.0"
 JDK_DIR=""
 [ -n "${JAVA_HOME:-}" ] && JDK_DIR="$JAVA_HOME"
 [ -x "$ROOT/tools/jdk21/bin/javac" ] && JDK_DIR="$ROOT/tools/jdk21"
@@ -55,7 +61,11 @@ done
 BUILD="$PROJ/build"; OUT="$PROJ/out"
 KEYSTORE="$ROOT/tools/xfire-debug.keystore"
 APK="$OUT/$APK_NAME"
-ZIPALIGN="$(command -v zipalign || true)"
+# Native zipalign when the SDK has one (CI/Linux x86_64), else PATH, else
+# scripts/zipalign.py (Termux/aarch64 has no native zipalign).
+ZIPALIGN=""
+[ -n "$BT_DIR" ] && [ -e "$BT_DIR/zipalign" ] && ZIPALIGN="$BT_DIR/zipalign"
+[ -z "$ZIPALIGN" ] && ZIPALIGN="$(command -v zipalign || true)"
 
 for pair in "javac:$JAVAC" "jar:$JAR" "keytool:$KEYTOOL" "aapt2:$AAPT2" \
             "d8:$D8" "apksigner:$APKSIGNER" "android.jar:$ANDROID_JAR"; do

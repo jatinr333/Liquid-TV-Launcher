@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.xfire.tvhome"
-    android:versionCode="21"
-    android:versionName="1.1.10">
+    android:versionCode="22"
+    android:versionName="1.2.0">
 
     <!-- Photos are read from the shared Pictures/Xfire folder (pushed over ADB).
          The grant is done once by scripts/install-custom-launcher.ps1. -->
@@ -14,6 +14,11 @@
          Fire OS clears it on reboot or on every APK update. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Quick-toggle chips in the Fire TV panel (Wi-Fi / Bluetooth state). -->
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
 
     <!-- Android 11+ package visibility: a launcher must declare the intents it
          queries, otherwise queryIntentActivities() only returns a handful of

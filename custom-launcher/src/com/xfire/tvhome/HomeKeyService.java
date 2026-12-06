@@ -31,6 +31,9 @@ import android.view.accessibility.AccessibilityNodeInfo;
 public class HomeKeyService extends AccessibilityService {
 
     private static final String TAG = "XfireHome";
+    /** Flip to true when debugging the Home redirect; off by default so the
+     *  service does not log every accessibility event on a 2 GB TV. */
+    private static final boolean DEBUG = false;
     private static final String AMAZON_LAUNCHER = "com.amazon.tv.launcher";
     private static final long LONG_PRESS_MS = 700;
     private static final long RELAUNCH_DELAY_MS = 180;
@@ -41,6 +44,13 @@ public class HomeKeyService extends AccessibilityService {
     private boolean homeHeldLong;
     private long lastLaunchAt;
     private static volatile long suppressUntil;
+
+    /** Debug-only logging; the routine chatter is off unless DEBUG. */
+    static void d(String msg) {
+        if (DEBUG) {
+            Log.d(TAG, msg);
+        }
+    }
 
     /** Let Settings open without the Home redirect pulling it back to Xfire. */
     public static void suppressRedirect(long ms) {
@@ -56,7 +66,7 @@ public class HomeKeyService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        Log.e(TAG, "service connected");
+        d("service connected");
         // After boot or a settings refresh the Amazon launcher may already be
         // in front, so no window-change event will fire. Check once explicitly.
         handler.postDelayed(new Runnable() {
@@ -70,7 +80,7 @@ public class HomeKeyService extends AccessibilityService {
         try {
             AccessibilityNodeInfo root = getRootInActiveWindow();
             CharSequence pkg = root == null ? null : root.getPackageName();
-            Log.e(TAG, "connected, active=" + pkg);
+            d("connected, active=" + pkg);
             if (AMAZON_LAUNCHER.contentEquals(pkg)) {
                 launchXfire("connect");
             }
@@ -98,7 +108,7 @@ public class HomeKeyService extends AccessibilityService {
         if (kc != KeyEvent.KEYCODE_ALL_APPS && kc != KeyEvent.KEYCODE_HOME) {
             return false;
         }
-        Log.e(TAG, "key=" + kc + " action=" + event.getAction());
+        d("key=" + kc + " action=" + event.getAction());
         if (event.getAction() == KeyEvent.ACTION_DOWN) {
             if (event.getRepeatCount() == 0) {
                 homeDownAt = SystemClock.uptimeMillis();
@@ -111,7 +121,7 @@ public class HomeKeyService extends AccessibilityService {
         if (event.getAction() == KeyEvent.ACTION_UP) {
             long held = SystemClock.uptimeMillis() - homeDownAt;
             if (homeHeldLong || held >= LONG_PRESS_MS) {
-                Log.e(TAG, "long press -> leave Amazon in front");
+                d("long press -> leave Amazon in front");
                 return true;
             }
             handler.removeCallbacks(relaunch);
@@ -125,7 +135,7 @@ public class HomeKeyService extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent event) {
         CharSequence pkg = event.getPackageName();
         CharSequence cls = event.getClassName();
-        Log.e(TAG, "event=" + event.getEventType() + " " + pkg + "/" + cls);
+        d("event=" + event.getEventType() + " " + pkg + "/" + cls);
         if (SystemClock.uptimeMillis() < suppressUntil) {
             handler.removeCallbacks(relaunch);
             return;
@@ -156,7 +166,7 @@ public class HomeKeyService extends AccessibilityService {
     private void launchXfire(String why) {
         long now = SystemClock.uptimeMillis();
         if (now < suppressUntil) {
-            Log.e(TAG, "launch suppressed (" + why + ")");
+            d("launch suppressed (" + why + ")");
             return;
         }
         if (now - lastLaunchAt < HIJACK_DEBOUNCE_MS) {
@@ -169,7 +179,7 @@ public class HomeKeyService extends AccessibilityService {
                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(home);
-            Log.e(TAG, "launched Xfire (" + why + ")");
+            d("launched Xfire (" + why + ")");
         } catch (Exception e) {
             Log.e(TAG, "launch failed", e);
         }

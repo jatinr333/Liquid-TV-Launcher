@@ -20,9 +20,8 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.media.AudioAttributes;
-import android.media.AudioFormat;
-import android.media.AudioTrack;
 import android.media.ExifInterface;
+import android.media.SoundPool;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.AnimatorSet;
@@ -155,12 +154,12 @@ public class MainActivity extends Activity {
     private View dimView;
     private int lastClockMinute = -1;
 
-    private short[] tickPcm;
-    private short[] selectPcm;
-    private short[] backPcm;
-    private AudioTrack audioTrack;
+    private SoundPool soundPool;
+    private int tickSound;
+    private int selectSound;
+    private int backSound;
     private final Object soundLock = new Object();
-    private long lastSoundMs;
+    private long lastTickMs;
 
     private final List<AppItem> allApps = new ArrayList<>();
     private final List<AppItem> dockApps = new ArrayList<>();
@@ -464,78 +463,47 @@ public class MainActivity extends Activity {
     }
 
     private void initSounds() {
-        tickPcm = tone(1900f, 0f, 70, 0.45f);      // short high blip: focus move
-        selectPcm = tone(880f, 1320f, 150, 0.50f); // two-note rise: open/confirm
-        backPcm = tone(620f, 420f, 110, 0.45f);    // two-note fall: back/close
-    }
-
-    private short[] tone(float f1, float f2, int ms, float vol) {
-        int rate = 44100;
-        int n = rate * ms / 1000;
-        short[] out = new short[n];
-        for (int i = 0; i < n; i++) {
-            float freq = (f2 > 0 && i > n / 2) ? f2 : f1;
-            double env = Math.exp(-3.0 * i / n);
-            double s = Math.sin(2 * Math.PI * freq * i / rate) * env * vol;
-            out[i] = (short) Math.max(-32767, Math.min(32767, s * 32767));
-        }
-        return out;
-    }
-
-    private void playPcm(final short[] pcm) {
-        if (pcm == null || !soundOn()) {
-            return;
-        }
-        long now = android.os.SystemClock.uptimeMillis();
-        if (now - lastSoundMs < 45) {
-            return;
-        }
-        lastSoundMs = now;
-        // Track creation and the blocking write both happen off the UI thread.
-        new Thread(new Runnable() {
-            @Override public void run() {
-                synchronized (soundLock) {
-                    try {
-                        ensureAudioTrack();
-                        if (audioTrack == null) {
-                            return;
-                        }
-                        if (audioTrack.getPlayState() != AudioTrack.PLAYSTATE_PLAYING) {
-                            audioTrack.play();
-                        }
-                        audioTrack.write(pcm, 0, pcm.length);
-                    } catch (Exception ignored) {
-                    }
-                }
-            }
-        }).start();
-    }
-
-    /** Caller must hold soundLock. */
-    private void ensureAudioTrack() {
-        if (audioTrack != null) {
-            return;
-        }
         // USAGE_MEDIA: follows the same volume the remote controls for TV apps.
         AudioAttributes attrs = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build();
-        AudioFormat fmt = new AudioFormat.Builder()
-                .setSampleRate(44100)
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+        // Four streams let a quick tick ring out under the confirm/back cue.
+        soundPool = new SoundPool.Builder()
+                .setMaxStreams(4)
+                .setAudioAttributes(attrs)
                 .build();
-        int minBuf = AudioTrack.getMinBufferSize(44100,
-                AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
-        int bufSize = Math.max(minBuf, 8192);
-        audioTrack = new AudioTrack(attrs, fmt, bufSize,
-                AudioTrack.MODE_STREAM, 0); // session 0 = generate a new session
+        tickSound = soundPool.load(this, R.raw.ps5_tick, 1);
+        selectSound = soundPool.load(this, R.raw.ps5_select, 1);
+        backSound = soundPool.load(this, R.raw.ps5_back, 1);
     }
 
-    private void playTick() { playPcm(tickPcm); }
-    private void playSelect() { playPcm(selectPcm); }
-    private void playBack() { playPcm(backPcm); }
+    private void playSound(int soundId, float volume) {
+        if (soundId == 0 || !soundOn()) {
+            return;
+        }
+        synchronized (soundLock) {
+            if (soundPool == null) {
+                return;
+            }
+            try {
+                soundPool.play(soundId, volume, volume, 1, 0, 1f);
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private void playTick() {
+        long now = android.os.SystemClock.uptimeMillis();
+        if (now - lastTickMs < 45) {
+            return;
+        }
+        lastTickMs = now;
+        playSound(tickSound, 0.30f);
+    }
+
+    private void playSelect() { playSound(selectSound, 0.70f); }
+    private void playBack() { playSound(backSound, 0.55f); }
 
     // ------------------------------------------------------------------ apps
 
@@ -1039,23 +1007,33 @@ public class MainActivity extends Activity {
     }
 
     private void openTvSettings() {
-        try {
-            Intent i = new Intent();
-            i.setComponent(new ComponentName("com.amazon.tv.launcher",
-                    "com.amazon.tv.launcher.ui.MainSettingsActivity"));
-            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            playSelect();
-            startActivity(i);
-            return;
-        } catch (Exception ignored) {
+        playSelect();
+        HomeKeyService.suppressRedirect(6000);
+        // Fire OS keeps the real settings grid inside the launcher package.
+        // Start it by component so ACTION_SETTINGS cannot trampoline through
+        // HomeActivity_vNext and get caught by the Home redirect.
+        String[][] components = {
+                {"com.amazon.tv.launcher", "com.amazon.tv.launcher.ui.MainSettingsActivity"},
+                {"com.amazon.tv.launcher", "com.amazon.tv.launcher.ui.SettingsActivity"},
+                {"com.amazon.tv.settings.v2", "com.amazon.tv.settings.v2.MainSettingsActivity"},
+                {"com.amazon.tv.settings", "com.amazon.tv.settings.MainSettingsActivity"},
+        };
+        for (String[] c : components) {
+            try {
+                Intent i = new Intent();
+                i.setComponent(new ComponentName(c[0], c[1]));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {
+            }
         }
         try {
             Intent i = new Intent(Settings.ACTION_SETTINGS);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            playSelect();
             startActivity(i);
         } catch (Exception e) {
-            toast("TV Settings not available");
+            toast("Fire TV Settings not available");
         }
     }
 
@@ -1439,15 +1417,10 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { toggleSounds(); }
         });
 
-        addSettingAction(col, "Open Android TV Settings", new View.OnClickListener() {
+        addSettingAction(col, "Open Fire TV Settings", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 hidePanels();
-                try {
-                    Intent i = new Intent(Settings.ACTION_SETTINGS);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(i);
-                } catch (Exception ignored) {
-                }
+                openTvSettings();
             }
         });
         addSettingAction(col, "Reset dock pins and hidden apps", new View.OnClickListener() {
@@ -2026,10 +1999,9 @@ public class MainActivity extends Activity {
         stopBreathingGlow();
         synchronized (soundLock) {
             try {
-                if (audioTrack != null) {
-                    audioTrack.stop();
-                    audioTrack.release();
-                    audioTrack = null;
+                if (soundPool != null) {
+                    soundPool.release();
+                    soundPool = null;
                 }
             } catch (Exception ignored) {
             }

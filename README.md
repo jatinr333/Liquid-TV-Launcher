@@ -119,14 +119,15 @@ Finally, on the TV press **Home**. Homestead should appear. Go to
 
 `custom-launcher\` contains a launcher **built for this TV** (Xiaomi FX Pro 43,
 Fire OS 8 / Android 11, 32-bit, 2 GB RAM): plain Java + Android framework only,
-no Gradle, no AndroidX, no network permission, ~30 KB APK.
+no Gradle, no AndroidX, no network permission, ~240 KB APK.
 
 - PS5-inspired animated aurora background with 150 drifting motes in
   near/far depth layers (Canvas, respects the system "animations off"
   setting), large dock cards that expand with a blue focus glow over a
-  bottom scrim, clock/greeting/date, and synthesized PS-style UI sounds
-  (tick on focus, select on open, back on close) played through the media
-  stream so the TV remote volume controls them — toggle in Settings.
+  bottom scrim, clock/greeting/date, and PS5 menu sounds (tick on focus,
+  select on open, back on close) played through the media stream so the TV
+  remote volume controls them — toggle in Settings. See
+  `custom-launcher\SOUNDS.md` for the source and usage note.
   App/photo loading and audio run off the main thread, and the aurora
   backdrop is pre-rendered once per screen size, so navigation stays
   responsive on 2 GB hardware.
@@ -145,8 +146,9 @@ no Gradle, no AndroidX, no network permission, ~30 KB APK.
 - Dock defaults to Netflix/YouTube/Prime Video/Disney+/Spotify/Apple TV when
   installed; hold **OK** on any app in **All Apps** to pin it, hold **OK** on a
   dock card to unpin. **All Apps**, **Next Photo** and **Settings** pills top-right.
-- Declares HOME + LEANBACK_LAUNCHER, so FireStick Fixer (verified APK in
-  `downloads\`) can use it as its Home-button target on Fire OS 8.
+- Declares HOME + LEANBACK_LAUNCHER and uses its own accessibility
+  `HomeKeyService` for the Fire OS 8 Home-button redirect, with boot/update
+  self-heal and a Settings escape so Amazon's Settings screen can open.
 
 Build and install:
 
@@ -157,7 +159,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\setup-toolchain.ps1
 # build custom-launcher\out\xfire.apk (aapt2 + javac + d8 + zipalign + sign)
 powershell -ExecutionPolicy Bypass -File .\custom-launcher\build.ps1
 
-# install Xfire + FireStick Fixer, then pick Xfire as the Fixer target on the TV
+# install Xfire, grant permissions and enable its Home redirect
 powershell -ExecutionPolicy Bypass -File .\scripts\install-custom-launcher.ps1
 
 # push photos from the photos\ folder to the TV

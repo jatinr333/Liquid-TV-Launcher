@@ -40,6 +40,12 @@ public class HomeKeyService extends AccessibilityService {
     private long homeDownAt;
     private boolean homeHeldLong;
     private long lastLaunchAt;
+    private static volatile long suppressUntil;
+
+    /** Let Settings open without the Home redirect pulling it back to Xfire. */
+    public static void suppressRedirect(long ms) {
+        suppressUntil = SystemClock.uptimeMillis() + ms;
+    }
 
     private final Runnable relaunch = new Runnable() {
         @Override public void run() {
@@ -71,6 +77,19 @@ public class HomeKeyService extends AccessibilityService {
         } catch (Exception e) {
             Log.e(TAG, "active window check failed", e);
         }
+    }
+
+    /**
+     * Fire OS puts the real Settings screen in the Amazon launcher package.
+     * Only hijack the launcher's Home activity; otherwise opening
+     * com.amazon.tv.launcher/.ui.MainSettingsActivity gets bounced straight
+     * back to Xfire after ~180 ms.
+     */
+    private static boolean isAmazonHome(CharSequence pkg, CharSequence cls) {
+        if (!AMAZON_LAUNCHER.contentEquals(pkg) || cls == null) {
+            return false;
+        }
+        return cls.toString().contains("HomeActivity");
     }
 
     @Override
@@ -107,16 +126,32 @@ public class HomeKeyService extends AccessibilityService {
         CharSequence pkg = event.getPackageName();
         CharSequence cls = event.getClassName();
         Log.e(TAG, "event=" + event.getEventType() + " " + pkg + "/" + cls);
-        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                && AMAZON_LAUNCHER.contentEquals(pkg)) {
-            // Launcher hijack: Amazon's launcher got the Home press; take over.
+        if (SystemClock.uptimeMillis() < suppressUntil) {
             handler.removeCallbacks(relaunch);
-            handler.postDelayed(relaunch, RELAUNCH_DELAY_MS);
+            return;
+        }
+        if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (isAmazonHome(pkg, cls)) {
+                // Launcher hijack: Amazon's Home got the Home press; take over.
+                handler.removeCallbacks(relaunch);
+                handler.postDelayed(relaunch, RELAUNCH_DELAY_MS);
+            } else if (AMAZON_LAUNCHER.contentEquals(pkg)
+                    || "com.amazon.tv.settings".contentEquals(pkg)
+                    || "com.amazon.tv.settings.v2".contentEquals(pkg)) {
+                // Settings shares the Amazon launcher package on Fire OS, and
+                // ACTION_SETTINGS briefly trampolines through HomeActivity_vNext.
+                // Cancel any redirect that the trampoline scheduled.
+                handler.removeCallbacks(relaunch);
+            }
         }
     }
 
     private void launchXfire(String why) {
         long now = SystemClock.uptimeMillis();
+        if (now < suppressUntil) {
+            Log.e(TAG, "launch suppressed (" + why + ")");
+            return;
+        }
         if (now - lastLaunchAt < HIJACK_DEBOUNCE_MS) {
             return;
         }

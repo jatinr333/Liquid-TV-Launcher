@@ -382,13 +382,14 @@ public class MainActivity extends Activity {
         // enough headroom for the focused card's scale-up).
         FrameLayout dockWrap = new FrameLayout(this);
         FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(104));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(128));
         dockParams.gravity = Gravity.BOTTOM;
         dockParams.setMargins(0, 0, 0, 0);
         dockScrimGradient = new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0xE6000000, 0x00000000});
         dockWrap.setBackground(dockScrimGradient);
+        dockWrap.setClipChildren(false);
         hudDockWrap = dockWrap;
         root.addView(dockWrap, dockParams);
 
@@ -414,6 +415,7 @@ public class MainActivity extends Activity {
 
         dockScroll = new HorizontalScrollView(this);
         dockScroll.setHorizontalScrollBarEnabled(false);
+        dockScroll.setClipChildren(false);
         dockRow = new LinearLayout(this);
         // Vertical stack of the two dock rows (row 1 = first 7 apps,
         // row 2 = the rest, expanded with D-pad Down).
@@ -421,6 +423,8 @@ public class MainActivity extends Activity {
         // Cards sit on the bottom padding: dock is flush to the screen edge.
         dockRow.setGravity(Gravity.BOTTOM);
         dockRow.setPadding(dp(56), 0, dp(56), dp(8));
+        dockRow.setClipChildren(false);
+        dockRow.setClipToPadding(false);
         dockScroll.addView(dockRow, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dockWrap.addView(dockScroll);
@@ -887,7 +891,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams wrapLp =
                     (FrameLayout.LayoutParams) hudDockWrap.getLayoutParams();
             if (wrapLp != null) {
-                wrapLp.height = dp(104);
+                wrapLp.height = dp(128);
                 hudDockWrap.setLayoutParams(wrapLp);
             }
         }
@@ -1225,6 +1229,10 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
+        // Focused cards scale 1.15x + lift above the row's layout bounds;
+        // clipping would cut their top edge (rim top segment included).
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
         return row;
     }
 
@@ -1271,7 +1279,7 @@ public class MainActivity extends Activity {
     }
 
     /** Expands/collapses the second dock row: the dock wrap grows upward
-     *  from the bottom edge (104dp <-> 168dp) and row 2 fades/slides in.
+     *  from the bottom edge (118dp <-> 182dp) and row 2 fades/slides in.
      *  The hint fades out while expanded (it would sit on row 1). */
     private void setSecondRowOpen(final boolean open) {
         dockSecondRowOpen = open;
@@ -1291,7 +1299,7 @@ public class MainActivity extends Activity {
             return;
         }
         final int fromH = wrapLp.height;
-        final int toH = dp(open ? 168 : 104);
+        final int toH = dp(open ? 192 : 128);
         if (!animationsOn()) {
             wrapLp.height = toH;
             hudDockWrap.setLayoutParams(wrapLp);
@@ -3590,6 +3598,7 @@ public class MainActivity extends Activity {
      *  render over opaque square icons (drawable backgrounds hid the top). */
     private static final class FocusRimView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Path rimPath = new android.graphics.Path();
         private final float density;
         private float insetL;
         private float insetT;
@@ -3601,12 +3610,19 @@ public class MainActivity extends Activity {
             super(context);
             density = getResources().getDisplayMetrics().density;
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2.2f * density);
+            paint.setStrokeWidth(3f * density);
         }
 
         void setRim(int tint, float l, float t, float r, float b) {
-            paint.setColor(Color.argb(235, Color.red(tint),
-                    Color.green(tint), Color.blue(tint)));
+            // Lighten the sampled tint so the rim stays visible against
+            // both the icon art and the dark wallpaper.
+            float[] hsv = new float[3];
+            Color.colorToHSV(tint, hsv);
+            hsv[1] = Math.min(hsv[1], 0.85f);
+            hsv[2] = Math.max(hsv[2], 0.92f);
+            int lightened = Color.HSVToColor(hsv);
+            paint.setColor(Color.argb(240, Color.red(lightened),
+                    Color.green(lightened), Color.blue(lightened)));
             insetL = l;
             insetT = t;
             insetR = r;
@@ -3625,14 +3641,21 @@ public class MainActivity extends Activity {
             if (!rimVisible) {
                 return;
             }
+            // Outset the rim outside the icon edge so all four sides draw
+            // on the wallpaper (a rim centred on the icon edge loses its
+            // top side against the icon's own colours).
             float half = paint.getStrokeWidth() / 2f;
-            float left = Math.max(half, insetL - half);
-            float top = Math.max(half, insetT - half);
-            float right = getWidth() - Math.max(half, insetR - half);
-            float bottom = getHeight() - Math.max(half, insetB - half);
+            float outset = 6f * density;
+            float left = Math.max(half, insetL - outset - half);
+            float top = Math.max(half, insetT - outset - half);
+            float right = getWidth() - Math.max(half, insetR - outset - half);
+            float bottom = getHeight() - Math.max(half, insetB - outset - half);
             if (right > left && bottom > top) {
-                canvas.drawRoundRect(new RectF(left, top, right, bottom),
-                        10f * density, 10f * density, paint);
+                float radius = 12f * density + outset;
+                rimPath.reset();
+                rimPath.addRoundRect(new RectF(left, top, right, bottom),
+                        radius, radius, android.graphics.Path.Direction.CW);
+                canvas.drawPath(rimPath, paint);
             }
         }
     }

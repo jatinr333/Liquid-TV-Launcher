@@ -20,6 +20,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.media.AudioAttributes;
@@ -941,8 +942,8 @@ public class MainActivity extends Activity {
             label.setMaxLines(1);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             FrameLayout.LayoutParams labelParams = new FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            labelParams.gravity = Gravity.BOTTOM;
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            labelParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
             labelParams.setMargins(dp(7), 0, dp(7), dp(6));
             label.setLayoutParams(labelParams);
             label.setVisibility(labelsAlways ? View.VISIBLE : View.INVISIBLE);
@@ -1113,15 +1114,52 @@ public class MainActivity extends Activity {
         return color;
     }
 
+    /** Rims the focused card with a tinted stroke that hugs the icon's
+     *  actual fitted rect (FIT_CENTER letterboxing included), not the
+     *  whole card bounds — square icons in wide cards would otherwise
+     *  show a wide overflowing U-shaped outline. */
     private void setCardFocusTint(View card, AppItem item) {
         int tint = sampleIconTint(item);
         GradientDrawable stroke = new GradientDrawable();
         stroke.setShape(GradientDrawable.RECTANGLE);
-        stroke.setCornerRadius(dp(12));
+        stroke.setCornerRadius(dp(10));
         stroke.setColor(Color.TRANSPARENT);
         stroke.setStroke(dp(2), Color.argb(230, Color.red(tint),
                 Color.green(tint), Color.blue(tint)));
-        card.setBackground(stroke);
+        Drawable bg = stroke;
+        try {
+            ImageView art = null;
+            if (card instanceof ViewGroup) {
+                ViewGroup group = (ViewGroup) card;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    if (group.getChildAt(i) instanceof ImageView) {
+                        art = (ImageView) group.getChildAt(i);
+                        break;
+                    }
+                }
+            }
+            Drawable d = art != null ? art.getDrawable() : null;
+            int cw = card.getWidth();
+            int ch = card.getHeight();
+            if (art != null && d != null && cw > 0 && ch > 0
+                    && d.getIntrinsicWidth() > 0 && d.getIntrinsicHeight() > 0) {
+                int availW = Math.max(1, cw - art.getPaddingLeft()
+                        - art.getPaddingRight());
+                int availH = Math.max(1, ch - art.getPaddingTop()
+                        - art.getPaddingBottom());
+                float scale = Math.min(availW / (float) d.getIntrinsicWidth(),
+                        availH / (float) d.getIntrinsicHeight());
+                int drawnW = Math.round(d.getIntrinsicWidth() * scale);
+                int drawnH = Math.round(d.getIntrinsicHeight() * scale);
+                int il = art.getPaddingLeft() + (availW - drawnW) / 2;
+                int it = art.getPaddingTop() + (availH - drawnH) / 2;
+                int ir = Math.max(0, cw - il - drawnW);
+                int ib = Math.max(0, ch - it - drawnH);
+                bg = new InsetDrawable(stroke, il, it, ir, ib);
+            }
+        } catch (Exception ignored) {
+        }
+        card.setBackground(bg);
         try {
             card.setOutlineSpotShadowColor(Color.argb(200, Color.red(tint),
                     Color.green(tint), Color.blue(tint)));

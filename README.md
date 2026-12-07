@@ -150,7 +150,7 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   All motion respects the system animations-off setting.
 - **App selection:** focusing a dock app springs it
   to 1.15× with a slight lift, an icon-tinted PS5-style glow (the focused
-  icon's dominant colour rims the card and tints its shadow) and a sheen
+  icon's dominant colour rims the icon itself and tints its shadow) and a sheen
   sweep, neighbours shrink
   to 0.96× and other cards dim to 0.82, and the dock smooth-scrolls to it.
   The aurora backdrop itself crossfades its gradient toward the focused

@@ -144,11 +144,18 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   D-pad parallax + velocity boosts in the aurora, cinematic centre-flight
   app opening, bottom-flush compact dock (no bottom gap; 112x63dp cards on
   an 8dp bottom pad), slide-in side drawers with 65% photo dim,
-  iOS/macOS-style light clock with minute-flip, and a 20 s idle Pure Frame auto-hide (clock stays).
+  iOS/macOS-style light clock with minute-flip and tiny Wi-Fi/Bluetooth/
+  Private-DNS status icons under it, and a 75 s idle ambient mode (dock and
+  pills fade out; only the clock numerals and aurora particles remain).
   All motion respects the system animations-off setting.
 - **App selection:** focusing a dock app springs it
-  to 1.15× with a slight lift and blue glow/sheensweep, neighbours shrink
+  to 1.15× with a slight lift, an icon-tinted PS5-style glow (the focused
+  icon's dominant colour rims the card and tints its shadow) and a sheen
+  sweep, neighbours shrink
   to 0.96× and other cards dim to 0.82, and the dock smooth-scrolls to it.
+  A small chevron at the dock's top edge hints at (and flips for) the
+  second row below. Long-press **OK** (or **Menu**) on a dock card opens a
+  compact frosted context menu: Pin/Unpin, Move Left/Right, App Info.
   Dock icons are borderless and full-size
   (no grey card background); the wallpaper — aurora gradient, or a showing
   family photo — always stays behind the dock. Pressing OK plays a
@@ -169,10 +176,12 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   every 30 sec / 1 min / 5 min / 1 hour (Settings pill, or **Menu** on the
   remote), with a separate **Auto slideshow** on/off toggle (off keeps the
   current photo as a still wallpaper). The aurora backdrop itself has six
-  selectable **Wallpaper gradient** styles in Settings: Aurora (default),
-  Sunset, Ocean, Northern, Ember and Slate.
+  selectable **Wallpaper gradient** styles in Settings: PS5 Deep Blue
+  (default), Sunset, Ocean, Northern, Ember, Slate, OLED Midnight and
+  Emerald.
 - Dock defaults to Netflix/YouTube/Prime Video/Disney+/Spotify/Apple TV when
-  installed; hold **OK** on any dock card to pin/unpin it. The dock is two
+  installed; hold **OK** (or press **Menu**) on any dock card to open its
+  context menu (Pin/Unpin, Move Left/Right, App Info). The dock is two
   rows: row 1 shows the first 7 apps, and pressing **Down** expands row 2
   with the remaining apps (**Up** collapses back to row 1). **Next Photo**,
   **Fire TV**, **Settings** and **Original Settings** are icon-only pills

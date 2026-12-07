@@ -32,8 +32,9 @@ public class AuroraView extends View {
             {0.30f, 0.82f, 0.48f},
     };
     // Wallpaper gradient styles, selectable in Xfire Settings:
-    // 0 Aurora (default deep blue), 1 Sunset, 2 Ocean, 3 Northern,
-    // 4 Ember, 5 Slate. Index must match MainActivity.GRADIENT_STYLES.
+    // 0 PS5 Deep Blue (default), 1 Sunset, 2 Ocean, 3 Northern,
+    // 4 Ember, 5 Slate, 6 OLED Midnight, 7 Emerald.
+    // Index must match MainActivity.GRADIENT_STYLES.
     private static final int[][] BASE_COLORS = {
             {0xFF0A1B33, 0xFF050A16, 0xFF02040A},
             {0xFF3A1545, 0xFF1D0A31, 0xFF070312},
@@ -41,6 +42,8 @@ public class AuroraView extends View {
             {0xFF07301F, 0xFF03170F, 0xFF010805},
             {0xFF33100A, 0xFF1A0605, 0xFF050202},
             {0xFF26303C, 0xFF141A22, 0xFF05070A},
+            {0xFF05070D, 0xFF020308, 0xFF000000},
+            {0xFF04301F, 0xFF021A12, 0xFF010806},
     };
     // Base gradient direction per style: startX, startY, endX, endY (fractions).
     private static final float[][] BASE_DIRS = {
@@ -50,6 +53,8 @@ public class AuroraView extends View {
             {0f, 1f, 1f, 0f},
             {1f, 0f, 0f, 1f},
             {0f, 0f, 0f, 1f},
+            {0f, 1f, 0f, 0f},
+            {0f, 0f, 1f, 1f},
     };
     private static final int[][] BLOB_COLORS = {
             {0xFF0E7EA4, 0xFF1450A0, 0xFF5B2A86, 0xFF0B4F6C},
@@ -58,6 +63,8 @@ public class AuroraView extends View {
             {0xFF1FD67A, 0xFF0FB8A0, 0xFF3AE0C0, 0xFF0B6E4F},
             {0xFFFF5A1F, 0xFFD92B2B, 0xFFFF9A29, 0xFF7A1F00},
             {0xFF5A6B7F, 0xFF3D4B5E, 0xFF76879C, 0xFF2E3A47},
+            {0xFF123A6B, 0xFF0A2450, 0xFF1A2A6B, 0xFF081A3A},
+            {0xFF00C48C, 0xFF00A87E, 0xFF2A86C5, 0xFF0B8A5F},
     };
     private int gradientStyle;
     private static final int PARTICLE_COUNT = 150;

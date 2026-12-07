@@ -27,6 +27,8 @@ import android.media.ExifInterface;
 import android.media.MediaPlayer;
 import android.media.SoundPool;
 import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothProfile;
+import android.net.Uri;
 import android.net.wifi.WifiManager;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
@@ -65,6 +67,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -101,7 +104,8 @@ public class MainActivity extends Activity {
     private static final String[] LABEL_MODES = {"Always", "Focused only", "Never"};
     // Must match AuroraView.BASE_COLORS order.
     private static final String[] GRADIENT_STYLES = {
-            "Aurora", "Sunset", "Ocean", "Northern", "Ember", "Slate"};
+            "PS5 Deep Blue", "Sunset", "Ocean", "Northern", "Ember", "Slate",
+            "OLED Midnight", "Emerald"};
     // Particle effects; indices 0..3 must match AuroraView.PARTICLE_*.
     private static final String[] PARTICLE_STYLES = {
             "Motes", "Snow", "Fire ashes", "Stars", "Off"};
@@ -139,6 +143,12 @@ public class MainActivity extends Activity {
     private TextView greetingTv;
     private TextView clockTv;
     private TextView dateTv;
+    private LinearLayout statusRow;
+    private ImageView statusWifiIv;
+    private ImageView statusBtIv;
+    private ImageView statusDnsIv;
+    private ImageView dockChevronIv;
+    private final Map<String, Integer> iconTintCache = new HashMap<>();
     private HorizontalScrollView dockScroll;
     private LinearLayout dockRow;
     private LinearLayout dockRow1;
@@ -153,6 +163,9 @@ public class MainActivity extends Activity {
     private TextView drawerEmptyTv;
     private GridView fireTvGrid;
     private DrawerAdapter drawerAdapter;
+    private FrameLayout contextPanel;
+    private LinearLayout contextCol;
+    private AppItem contextItem;
 
     private TextView photoRowValue;
     private TextView labelsRowValue;
@@ -298,6 +311,24 @@ public class MainActivity extends Activity {
         prepareStartup(dateTv, 0, -dp(14));
         clockCol.addView(greetingTv);
         clockCol.addView(clockTv);
+        // Tiny low-opacity status indicators under the clock (Wi-Fi /
+        // Bluetooth connected / Private DNS hostname). Refreshed in
+        // updateClock(); hidden icons take no space when off.
+        statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusWifiIv = makeStatusIcon(R.drawable.ic_wifi);
+        statusBtIv = makeStatusIcon(R.drawable.ic_bluetooth);
+        statusDnsIv = makeStatusIcon(R.drawable.ic_lock);
+        statusRow.addView(statusWifiIv);
+        statusRow.addView(statusBtIv);
+        statusRow.addView(statusDnsIv);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        statusLp.topMargin = dp(3);
+        statusLp.leftMargin = dp(3);
+        clockCol.addView(statusRow, statusLp);
+        prepareStartup(statusRow, 0, -dp(14));
         clockCol.addView(dateTv);
         LinearLayout.LayoutParams clockParams = new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -392,11 +423,23 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         dockWrap.addView(dockScroll);
 
+        // Subtle expand hint at the dock's top edge: chevron-down when row 2
+        // is collapsed ("more apps below"), rotating to chevron-up expanded.
+        dockChevronIv = new ImageView(this);
+        dockChevronIv.setImageResource(R.drawable.ic_chevron_down);
+        dockChevronIv.setAlpha(0.6f);
+        dockChevronIv.setVisibility(View.GONE);
+        FrameLayout.LayoutParams chevLp = new FrameLayout.LayoutParams(dp(20), dp(14));
+        chevLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        chevLp.topMargin = dp(2);
+        dockWrap.addView(dockChevronIv, chevLp);
+
         // No overlay focus pill: each card's own selector + scale shows focus.
 
         root.addView(buildDrawerPanel());
         root.addView(buildFireTvPanel());
         root.addView(buildSettingsPanel());
+        root.addView(buildContextPanel());
 
         // Startup splash: solid black backdrop + wordmark, on top of
         // everything. playStartupAnimation() fades the wordmark in, then the
@@ -849,6 +892,11 @@ public class MainActivity extends Activity {
         if (hudHint != null) {
             hudHint.setAlpha(1f);
         }
+        if (dockChevronIv != null) {
+            dockChevronIv.setRotation(0f);
+            dockChevronIv.setVisibility(dockApps.size() > DOCK_FIRST_ROW_COUNT
+                    ? View.VISIBLE : View.GONE);
+        }
         dockRow1 = makeDockRow();
         dockRow2 = makeDockRow();
         dockRow2.setVisibility(View.GONE);
@@ -912,7 +960,7 @@ public class MainActivity extends Activity {
             });
             card.setOnLongClickListener(new View.OnLongClickListener() {
                 @Override public boolean onLongClick(View v) {
-                    togglePin(item);
+                    openContextMenu(item);
                     return true;
                 }
             });
@@ -926,6 +974,7 @@ public class MainActivity extends Activity {
                         if (aurora != null) {
                             aurora.boostVelocity();
                         }
+                        setCardFocusTint(v, item);
                         // Depth: neighbours shrink slightly, everything else
                         // dims, so the focused app clearly sits in front.
                         int focusedIdx = dockCards.indexOf(v);
@@ -945,6 +994,9 @@ public class MainActivity extends Activity {
                         // Wallpaper (aurora gradient or family photo) always
                         // stays behind the dock — no full-screen app artwork.
                         // No overlay pill: the card's own selector + scale shows focus.
+                    }
+                    if (!hasFocus) {
+                        v.setBackground(null);
                     }
                     v.setElevation(hasFocus ? dp(22) : dp(2));
                     v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
@@ -1000,6 +1052,75 @@ public class MainActivity extends Activity {
                             card.setLayerType(View.LAYER_TYPE_NONE, null);
                         }
                     }).start();
+        }
+    }
+
+    /** PS5-style focus tint: sample the focused icon's dominant (saturation-
+     *  weighted) colour once per app, then rim the card with a soft stroke
+     *  in that colour and tint its elevation shadow to match. Cached. */
+    private int sampleIconTint(AppItem item) {
+        Integer cached = iconTintCache.get(item.pkg);
+        if (cached != null) {
+            return cached;
+        }
+        int color = Color.parseColor("#66B3FF");
+        try {
+            ensureArt(item);
+            Drawable d = item.art;
+            if (d != null) {
+                int size = 32;
+                Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(bmp);
+                d.setBounds(0, 0, size, size);
+                d.draw(canvas);
+                long rSum = 0;
+                long gSum = 0;
+                long bSum = 0;
+                double wSum = 0;
+                float[] hsv = new float[3];
+                for (int y = 0; y < size; y++) {
+                    for (int x = 0; x < size; x++) {
+                        int px = bmp.getPixel(x, y);
+                        if (Color.alpha(px) < 128) {
+                            continue;
+                        }
+                        Color.colorToHSV(px, hsv);
+                        double w = 0.25 + hsv[1] * 1.75;
+                        rSum += Color.red(px) * w;
+                        gSum += Color.green(px) * w;
+                        bSum += Color.blue(px) * w;
+                        wSum += w;
+                    }
+                }
+                bmp.recycle();
+                if (wSum > 0) {
+                    int avg = Color.rgb((int) (rSum / wSum), (int) (gSum / wSum),
+                            (int) (bSum / wSum));
+                    Color.colorToHSV(avg, hsv);
+                    hsv[1] = Math.max(0.5f, Math.min(hsv[1] * 1.15f, 0.95f));
+                    hsv[2] = Math.max(0.55f, Math.min(hsv[2], 0.95f));
+                    color = Color.HSVToColor(hsv);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        iconTintCache.put(item.pkg, color);
+        return color;
+    }
+
+    private void setCardFocusTint(View card, AppItem item) {
+        int tint = sampleIconTint(item);
+        GradientDrawable stroke = new GradientDrawable();
+        stroke.setShape(GradientDrawable.RECTANGLE);
+        stroke.setCornerRadius(dp(12));
+        stroke.setColor(Color.TRANSPARENT);
+        stroke.setStroke(dp(2), Color.argb(230, Color.red(tint),
+                Color.green(tint), Color.blue(tint)));
+        card.setBackground(stroke);
+        try {
+            card.setOutlineSpotShadowColor(Color.argb(200, Color.red(tint),
+                    Color.green(tint), Color.blue(tint)));
+        } catch (Exception ignored) {
         }
     }
 
@@ -1076,6 +1197,10 @@ public class MainActivity extends Activity {
         }
         if (hudHint != null) {
             hudHint.animate().alpha(open ? 0f : 1f).setDuration(animMs(200)).start();
+        }
+        if (dockChevronIv != null) {
+            dockChevronIv.animate().rotation(open ? 180f : 0f)
+                    .setDuration(animMs(220)).start();
         }
         FrameLayout.LayoutParams wrapLp =
                 (FrameLayout.LayoutParams) hudDockWrap.getLayoutParams();
@@ -2459,8 +2584,167 @@ public class MainActivity extends Activity {
         if (fireTvPanel != null) {
             fireTvPanel.setVisibility(View.GONE);
         }
+        if (contextPanel != null) {
+            contextPanel.setVisibility(View.GONE);
+        }
         if (dimView != null) {
             dimView.animate().alpha(0f).setDuration(animMs(200)).start();
+        }
+    }
+
+    // ------------------------------------------------------- context menu
+
+    private View buildContextPanel() {
+        contextPanel = new FrameLayout(this);
+        contextPanel.setFocusable(true);
+        contextPanel.setVisibility(View.GONE);
+        contextCol = new LinearLayout(this);
+        contextCol.setOrientation(LinearLayout.VERTICAL);
+        contextCol.setPadding(dp(30), dp(24), dp(30), dp(20));
+        contextCol.setBackground(panelDrawable());
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                dp(400), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        lp.setMargins(0, 0, 0, dp(122));
+        contextPanel.addView(contextCol, lp);
+        return contextPanel;
+    }
+
+    /** Compact frosted menu for the focused dock app (long-press OK / Menu):
+     *  Pin/Unpin, Move Left/Right, App Info — without leaving the launcher. */
+    private void openContextMenu(final AppItem item) {
+        contextItem = item;
+        contextCol.removeAllViews();
+        TextView title = makeText(19, Color.WHITE, true);
+        title.setText(item.label);
+        LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        titleLp.bottomMargin = dp(2);
+        contextCol.addView(title, titleLp);
+        TextView sub = makeText(11, Color.parseColor("#8FA9C9"), false);
+        sub.setText(item.pkg);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.bottomMargin = dp(14);
+        contextCol.addView(sub, subLp);
+
+        boolean pinned = pinnedOrder().contains(item.pkg);
+        TextView firstValue = makeSettingRow(contextCol, pinned ? "Unpin" : "Pin",
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        togglePin(item);
+                        closeContextMenu(item.pkg);
+                    }
+                });
+        makeSettingRow(contextCol, "Move Left", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (moveDockItem(item, -1)) {
+                    closeContextMenu(item.pkg);
+                }
+            }
+        });
+        makeSettingRow(contextCol, "Move Right", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (moveDockItem(item, 1)) {
+                    closeContextMenu(item.pkg);
+                }
+            }
+        });
+        makeSettingRow(contextCol, "App Info", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                hidePanels();
+                contextItem = null;
+                openAppInfo(item);
+            }
+        });
+
+        FrameLayout.LayoutParams lp =
+                (FrameLayout.LayoutParams) contextCol.getLayoutParams();
+        lp.bottomMargin = dp(dockSecondRowOpen ? 186 : 122);
+        contextCol.setLayoutParams(lp);
+        contextPanel.setVisibility(View.VISIBLE);
+        contextPanel.setScaleX(0.96f);
+        contextPanel.setScaleY(0.96f);
+        contextPanel.setAlpha(0f);
+        contextPanel.animate().scaleX(1f).scaleY(1f).alpha(1f)
+                .setDuration(animMs(180))
+                .setInterpolator(new DecelerateInterpolator()).start();
+        final View firstRow = (View) firstValue.getParent();
+        contextPanel.post(new Runnable() {
+            @Override public void run() {
+                firstRow.requestFocus();
+            }
+        });
+    }
+
+    private void closeContextMenu(String pkg) {
+        if (contextPanel != null) {
+            contextPanel.setVisibility(View.GONE);
+        }
+        contextItem = null;
+        refocusCardByPkg(pkg);
+    }
+
+    private void refocusCardByPkg(final String pkg) {
+        if (dockRow == null || pkg == null) {
+            focusFirstDockCard();
+            return;
+        }
+        dockRow.post(new Runnable() {
+            @Override public void run() {
+                View card = dockRow.findViewWithTag(pkg);
+                if (card != null) {
+                    if (dockRow2 != null && card.getParent() == dockRow2
+                            && !dockSecondRowOpen) {
+                        setSecondRowOpen(true);
+                    }
+                    card.requestFocus();
+                } else {
+                    focusFirstDockCard();
+                }
+            }
+        });
+    }
+
+    /** Moves a dock app one slot left/right by rewriting the pinned-order
+     *  prefix (dock order = pins first, then the remaining shelf). */
+    private boolean moveDockItem(AppItem item, int dir) {
+        int idx = dockApps.indexOf(item);
+        if (idx < 0) {
+            return false;
+        }
+        int target = idx + dir;
+        if (target < 0 || target >= dockApps.size()) {
+            playBack();
+            toast(dir < 0 ? "Already first" : "Already last");
+            return false;
+        }
+        List<String> order = new ArrayList<>();
+        for (AppItem a : dockApps) {
+            order.add(a.pkg);
+        }
+        Collections.swap(order, idx, target);
+        int len = Math.max(pinnedOrder().size(), Math.max(idx, target) + 1);
+        List<String> pins = new ArrayList<>(
+                order.subList(0, Math.min(len, order.size())));
+        prefs.edit().putString(KEY_PINNED, TextUtils.join(",", pins)).apply();
+        rebuildDockApps();
+        buildDock();
+        if (drawerAdapter != null) {
+            drawerAdapter.notifyDataSetChanged();
+        }
+        return true;
+    }
+
+    private void openAppInfo(AppItem item) {
+        try {
+            Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            i.setData(Uri.parse("package:" + item.pkg));
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            HomeKeyService.suppressRedirect(10000);
+            startActivity(i);
+        } catch (Exception e) {
+            toast("App info unavailable");
         }
     }
 
@@ -2752,6 +3036,54 @@ public class MainActivity extends Activity {
         }
     };
 
+    private ImageView makeStatusIcon(int resId) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(resId);
+        iv.setAlpha(0.55f);
+        iv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(14), dp(14));
+        lp.rightMargin = dp(8);
+        iv.setLayoutParams(lp);
+        return iv;
+    }
+
+    /** Refreshes the tiny clock status icons: Wi-Fi connected, Bluetooth
+     *  A2DP/Headset connected, Private DNS pinned to a hostname. */
+    private void refreshStatusIcons() {
+        if (statusWifiIv == null) {
+            return;
+        }
+        boolean wifi = false;
+        try {
+            WifiManager wm = (WifiManager) getSystemService(WIFI_SERVICE);
+            wifi = wm != null && wm.isWifiEnabled()
+                    && wm.getConnectionInfo() != null
+                    && wm.getConnectionInfo().getNetworkId() != -1;
+        } catch (Exception ignored) {
+        }
+        statusWifiIv.setVisibility(wifi ? View.VISIBLE : View.GONE);
+        boolean bt = false;
+        try {
+            BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+            bt = adapter != null && adapter.isEnabled()
+                    && (adapter.getProfileConnectionState(BluetoothProfile.A2DP)
+                            == BluetoothAdapter.STATE_CONNECTED
+                        || adapter.getProfileConnectionState(BluetoothProfile.HEADSET)
+                            == BluetoothAdapter.STATE_CONNECTED);
+        } catch (Exception ignored) {
+        }
+        statusBtIv.setVisibility(bt ? View.VISIBLE : View.GONE);
+        boolean dns = false;
+        try {
+            dns = "hostname".equals(Settings.Global.getString(
+                    getContentResolver(), "private_dns_mode"));
+        } catch (Exception ignored) {
+        }
+        statusDnsIv.setVisibility(dns ? View.VISIBLE : View.GONE);
+        statusRow.setVisibility(
+                (wifi || bt || dns) ? View.VISIBLE : View.INVISIBLE);
+    }
+
     private void updateClock() {
         Date now = new Date();
         int hour = Integer.parseInt(new SimpleDateFormat("H", Locale.getDefault()).format(now));
@@ -2760,7 +3092,7 @@ public class MainActivity extends Activity {
         clockTv.setText(new SimpleDateFormat(
                 prefs.getBoolean(KEY_CLOCK_24, false) ? "H:mm" : "h:mm",
                 Locale.getDefault()).format(now));
-        dateTv.setText(new SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(now));
+        dateTv.setText(new SimpleDateFormat("EEE, MMM d", Locale.getDefault()).format(now));
         int minute = java.util.Calendar.getInstance().get(java.util.Calendar.MINUTE);
         if (lastClockMinute != -1 && minute != lastClockMinute && animationsOn()) {
             clockTv.setTranslationY(dp(8));
@@ -2768,6 +3100,7 @@ public class MainActivity extends Activity {
             clockTv.animate().translationY(0f).alpha(1f).setDuration(180)
                     .setInterpolator(new DecelerateInterpolator()).start();
         }
+        refreshStatusIcons();
         lastClockMinute = minute;
     }
 
@@ -2976,14 +3309,15 @@ public class MainActivity extends Activity {
                 return;
             }
             hudHidden = true;
-            fadeHud(0f);
+            fadeAmbient(true);
         }
     };
 
     private boolean anyPanelVisible() {
         return drawerPanel.getVisibility() == View.VISIBLE
                 || settingsPanel.getVisibility() == View.VISIBLE
-                || (fireTvPanel != null && fireTvPanel.getVisibility() == View.VISIBLE);
+                || (fireTvPanel != null && fireTvPanel.getVisibility() == View.VISIBLE)
+                || (contextPanel != null && contextPanel.getVisibility() == View.VISIBLE);
     }
 
     private void fadeHud(float alpha) {
@@ -2998,13 +3332,33 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Idle ambient mode: after 75s without input, fade the dock, pills and
+     *  clock chrome out so only the clock numerals and AuroraView particles
+     *  remain. Any key wakes it (resetIdleTimer). */
+    private void fadeAmbient(boolean hide) {
+        View[] views = {hudDockWrap, hudButtons, greetingTv, dateTv, statusRow,
+                hudHint, photoCaptionTv, dockChevronIv};
+        for (View v : views) {
+            if (v != null) {
+                float target = hide ? 0f : 1f;
+                if (v == hudHint && dockSecondRowOpen) {
+                    target = 0f; // hint stays hidden while row 2 is expanded
+                }
+                v.animate().cancel();
+                v.animate().alpha(target)
+                        .setDuration(animMs(hide ? 900 : 300)).start();
+            }
+        }
+    }
+
     private void resetIdleTimer() {
         handler.removeCallbacks(idleRunnable);
         if (hudHidden) {
             hudHidden = false;
             fadeHud(1f);
+            fadeAmbient(false);
         }
-        handler.postDelayed(idleRunnable, 20000);
+        handler.postDelayed(idleRunnable, 75000);
     }
 
     // ---------------------------------------------------------------- lifecycle
@@ -3016,6 +3370,7 @@ public class MainActivity extends Activity {
         // Home-key service brought us to front while already resumed: wake HUD.
         hudHidden = false;
         fadeHud(1f);
+        fadeAmbient(false);
         resetIdleTimer();
     }
 
@@ -3031,6 +3386,7 @@ public class MainActivity extends Activity {
         });
         hudHidden = false;
         fadeHud(1f);
+        fadeAmbient(false);
         refreshSettingValues();
         applyParticlePref();
         applyGradientPref();
@@ -3107,16 +3463,32 @@ public class MainActivity extends Activity {
         if (keyCode == KeyEvent.KEYCODE_BACK
                 && (drawerPanel.getVisibility() == View.VISIBLE
                 || settingsPanel.getVisibility() == View.VISIBLE
+                || (contextPanel != null && contextPanel.getVisibility() == View.VISIBLE)
                 || (fireTvPanel != null && fireTvPanel.getVisibility() == View.VISIBLE))) {
             playBack();
+            AppItem menuItem = contextItem;
             hidePanels();
-            focusFirstDockCard();
+            if (menuItem != null) {
+                contextItem = null;
+                refocusCardByPkg(menuItem.pkg);
+            } else {
+                focusFirstDockCard();
+            }
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_MENU
                 && drawerPanel.getVisibility() != View.VISIBLE
-                && settingsPanel.getVisibility() != View.VISIBLE) {
-            openSettings();
+                && settingsPanel.getVisibility() != View.VISIBLE
+                && (contextPanel == null || contextPanel.getVisibility() != View.VISIBLE)) {
+            // Menu on a focused dock card opens its context menu; elsewhere
+            // it keeps opening Xfire Settings as before.
+            View focused = getCurrentFocus();
+            int dockIdx = focused != null ? dockCards.indexOf(focused) : -1;
+            if (dockIdx >= 0 && dockIdx < dockApps.size()) {
+                openContextMenu(dockApps.get(dockIdx));
+            } else {
+                openSettings();
+            }
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN

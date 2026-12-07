@@ -152,7 +152,7 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   Dock icons are borderless and full-size
   (no grey card background); the wallpaper — aurora gradient, or a showing
   family photo — always stays behind the dock. Pressing OK plays a
-  cinematic opening: the app icon (from dock or drawer) ghosts free of its
+  cinematic opening: the app icon ghosts free of its
   card and flies to the centre of the screen — growing toward the viewer,
   perspective tilt flattening out, two softer echoes trailing it as motion
   blur — through a brief electric-blue radial glow and one gentle light
@@ -172,14 +172,15 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   selectable **Wallpaper gradient** styles in Settings: Aurora (default),
   Sunset, Ocean, Northern, Ember and Slate.
 - Dock defaults to Netflix/YouTube/Prime Video/Disney+/Spotify/Apple TV when
-  installed; hold **OK** on any app in **All Apps** to pin it, hold **OK** on a
-  dock card to unpin. **All Apps**, **Next Photo**, **Fire TV**, **Settings**
-  and **Original Settings** are icon-only pills top-right (labels kept as
-  content descriptions and shown above the focused pill; sliders icon for
-  Original Settings, gear for Xfire's). Settings panel also has a
-  12-hour/24-hour clock toggle. The **All Apps** drawer is icons only:
-  borderless square tiles with the icon filling the tile — no card or
-  selection border; focus scales the icon up and reveals its label.
+  installed; hold **OK** on any dock card to pin/unpin it. The dock is two
+  rows: row 1 shows the first 7 apps, and pressing **Down** expands row 2
+  with the remaining apps (**Up** collapses back to row 1). **Next Photo**,
+  **Fire TV**, **Settings** and **Original Settings** are icon-only pills
+  top-right (labels kept as content descriptions and shown above the
+  focused pill; sliders icon for Original Settings, gear for Xfire's).
+  Settings panel also has a 12-hour/24-hour clock toggle. Dock icons are
+  borderless and full-size — no card or selection border; focus scales the
+  icon up and reveals its label.
 - Declares HOME + LEANBACK_LAUNCHER and uses its own accessibility
   `HomeKeyService` for the Fire OS 8 Home-button redirect, with boot/update
   self-heal and a Settings escape so Amazon's Settings screen can open.

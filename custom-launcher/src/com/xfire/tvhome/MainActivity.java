@@ -3675,17 +3675,16 @@ public class MainActivity extends Activity {
             if (!rimVisible) {
                 return;
             }
-            // Outset the rim outside the icon edge so all four sides draw
-            // on the wallpaper (a rim centred on the icon edge loses its
-            // top side against the icon's own colours).
+            // Rect is exactly the icon's fitted rect: the stroke (centred
+            // on the path) straddles the icon edge and its corners follow
+            // the icon's corners instead of wrapping outside them.
             float half = paint.getStrokeWidth() / 2f;
-            float outset = 6f * density;
-            float left = Math.max(half, insetL - outset - half);
-            float top = Math.max(half, insetT - outset - half);
-            float right = getWidth() - Math.max(half, insetR - outset - half);
-            float bottom = getHeight() - Math.max(half, insetB - outset - half);
+            float left = Math.max(half, insetL - half);
+            float top = Math.max(half, insetT - half);
+            float right = getWidth() - Math.max(half, insetR - half);
+            float bottom = getHeight() - Math.max(half, insetB - half);
             if (right > left && bottom > top) {
-                float radius = 12f * density + outset;
+                float radius = 6f * density;
                 rimPath.reset();
                 rimPath.addRoundRect(new RectF(left, top, right, bottom),
                         radius, radius, android.graphics.Path.Direction.CW);

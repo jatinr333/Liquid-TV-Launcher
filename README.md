@@ -154,7 +154,9 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   sweep, neighbours shrink
   to 0.96× and other cards dim to 0.82, and the dock smooth-scrolls to it.
   The aurora backdrop itself crossfades its gradient toward the focused
-  app's dominant colour (PS5-style dynamic backdrop), with warm gold dust
+  app's dominant colour (PS5-style dynamic backdrop; accent caches build
+  off the UI thread, debounced, so particles never stall while moving
+  across the dock), with warm gold dust
   motes drifting through the upper background under a soft title vignette.
   A small chevron at the dock's top edge hints at (and flips for) the
   second row below. Long-press **OK** (or **Menu**) on a dock card opens a

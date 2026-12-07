@@ -8,11 +8,16 @@ import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.util.AttributeSet;
 import android.view.View;
 
 import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 
 /**
  * PS5-inspired living background: a dark gradient base (six selectable
@@ -91,6 +96,18 @@ public class AuroraView extends View {
     private long accentTransitionStartMs;
     private int accentColor;
     private static final long ACCENT_TRANSITION_MS = 650;
+    // Accent caches are built on a single background thread (debounced):
+    // building a full-screen bitmap on the UI thread at every focus change
+    // froze the particle drift. Generation counter discards stale builds.
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private ExecutorService accentExecutor;
+    private Future<?> accentFuture;
+    private int accentGeneration;
+    private final Runnable accentDebounceRunnable = new Runnable() {
+        @Override public void run() {
+            startAccentBuild(accentColor, accentGeneration, false);
+        }
+    };
     private float parallaxTarget;
     private float parallaxCurrent;
     private long boostUntilMs;
@@ -166,6 +183,7 @@ public class AuroraView extends View {
             return;
         }
         gradientStyle = s;
+        cancelPendingAccent();
         int w = getWidth();
         int h = getHeight();
         if (w > 0 && h > 0) {
@@ -174,45 +192,129 @@ public class AuroraView extends View {
                 bgCache.recycle();
                 bgCache = null;
             }
+            if (bgCacheTarget != null) {
+                recycleAsync(bgCacheTarget);
+                bgCacheTarget = null;
+            }
             buildBgCache(w, h);
+            if (accentColor != 0 && bgCache != null) {
+                // Re-apply the per-app accent on the new style (async).
+                startAccentBuild(accentColor, ++accentGeneration, true);
+            }
         }
         invalidate();
     }
 
     /** PS5-style dynamic backdrop: crossfade the whole gradient toward the
-     *  focused app's dominant colour. Builds one target cache from the
-     *  current style blended with the accent, then onDraw alpha-blends it
-     *  over the current cache for ~650ms (no per-frame allocation). */
+     *  focused app's dominant colour. The accent cache is built on a
+     *  background thread (debounced 140ms so fast dock traversal coalesces
+     *  into one build), then onDraw alpha-blends it over the current cache
+     *  for ~650ms. The UI thread never builds a full-screen bitmap, so the
+     *  particle drift keeps animating smoothly during focus changes. */
     public void setAccentColor(int color) {
         int rgb = color & 0x00FFFFFF;
-        if (rgb == accentColor) {
+        if (rgb == accentColor && bgCacheTarget == null) {
             return;
         }
         accentColor = rgb;
-        int w = getWidth();
-        int h = getHeight();
-        if (w <= 0 || h <= 0 || bgCache == null) {
-            return; // applied instantly on next onSizeChanged
+        final int gen = ++accentGeneration;
+        mainHandler.removeCallbacks(accentDebounceRunnable);
+        if (accentFuture != null) {
+            accentFuture.cancel(false);
+            accentFuture = null;
+        }
+        if (getWidth() <= 0 || getHeight() <= 0 || bgCache == null) {
+            return; // applied on next onSizeChanged
         }
         if (!animationsOn()) {
-            Bitmap t = buildAccentCache(w, h);
-            if (t != null) {
-                bgCache.recycle();
-                bgCache = t;
+            startAccentBuild(rgb, gen, true);
+        } else {
+            mainHandler.postDelayed(accentDebounceRunnable, 140);
+        }
+    }
+
+    private void startAccentBuild(final int rgb, final int gen, final boolean instant) {
+        final int w = getWidth();
+        final int h = getHeight();
+        if (w <= 0 || h <= 0 || bgCache == null) {
+            return;
+        }
+        final int style = gradientStyle;
+        final int[][] palettes = accentPalettes(rgb, style);
+        if (accentExecutor == null) {
+            accentExecutor = Executors.newSingleThreadExecutor();
+        }
+        if (accentFuture != null) {
+            accentFuture.cancel(false);
+        }
+        accentFuture = accentExecutor.submit(new Runnable() {
+            @Override public void run() {
+                final Bitmap built = buildAccentCache(w, h, style,
+                        palettes[0], palettes[1]);
+                mainHandler.post(new Runnable() {
+                    @Override public void run() {
+                        if (gen != accentGeneration || w != getWidth()
+                                || h != getHeight()) {
+                            recycleAsync(built);
+                            return;
+                        }
+                        if (built == null) {
+                            return;
+                        }
+                        if (instant) {
+                            Bitmap old = bgCache;
+                            bgCache = built;
+                            if (bgCacheTarget != null) {
+                                recycleAsync(bgCacheTarget);
+                                bgCacheTarget = null;
+                            }
+                            recycleAsync(old);
+                        } else {
+                            if (bgCacheTarget != null) {
+                                recycleAsync(bgCacheTarget);
+                            }
+                            bgCacheTarget = built;
+                            accentTransitionStartMs = System.currentTimeMillis();
+                        }
+                        invalidate();
+                    }
+                });
             }
-            invalidate();
+        });
+    }
+
+    private void recycleAsync(final Bitmap bmp) {
+        if (bmp == null) {
             return;
         }
-        Bitmap target = buildAccentCache(w, h);
-        if (target == null) {
-            return;
+        ExecutorService ex = accentExecutor;
+        if (ex != null) {
+            try {
+                ex.execute(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            bmp.recycle();
+                        } catch (Exception ignored) {
+                        }
+                    }
+                });
+                return;
+            } catch (Exception ignored) {
+            }
         }
-        if (bgCacheTarget != null) {
-            bgCacheTarget.recycle();
+        try {
+            bmp.recycle();
+        } catch (Exception ignored) {
         }
-        bgCacheTarget = target;
-        accentTransitionStartMs = System.currentTimeMillis();
-        invalidate();
+    }
+
+    private void cancelPendingAccent() {
+        accentGeneration++;
+        mainHandler.removeCallbacks(accentDebounceRunnable);
+        if (accentFuture != null) {
+            accentFuture.cancel(false);
+            accentFuture = null;
+        }
     }
 
     private static int blendRgb(int a, int b, float t) {
@@ -228,24 +330,32 @@ public class AuroraView extends View {
                 Math.min(255, Math.round(Color.blue(rgb) * f)));
     }
 
-    /** Renders an accent-blended variant of the current style's cache. */
-    private Bitmap buildAccentCache(int w, int h) {
-        int[] base = BASE_COLORS[gradientStyle];
-        int[] blobs = BLOB_COLORS[gradientStyle];
+    /** Accent-blended palette for a style: darkened accent into the base
+     *  gradient, accent into the blobs (blob 2 keeps the style colour). */
+    private static int[][] accentPalettes(int rgb, int style) {
+        int[] base = BASE_COLORS[style];
+        int[] blobs = BLOB_COLORS[style];
         int[] newBase = new int[]{
-                blendRgb(shadeRgb(accentColor, 0.42f), base[0], 0.45f),
-                blendRgb(shadeRgb(accentColor, 0.22f), base[1], 0.45f),
-                blendRgb(shadeRgb(accentColor, 0.10f), base[2], 0.5f)};
+                blendRgb(shadeRgb(rgb, 0.42f), base[0], 0.45f),
+                blendRgb(shadeRgb(rgb, 0.22f), base[1], 0.45f),
+                blendRgb(shadeRgb(rgb, 0.10f), base[2], 0.5f)};
         int[] newBlobs = new int[]{
-                blendRgb(accentColor, blobs[0], 0.5f),
-                blendRgb(shadeRgb(accentColor, 0.75f), blobs[1], 0.5f),
+                blendRgb(rgb, blobs[0], 0.5f),
+                blendRgb(shadeRgb(rgb, 0.75f), blobs[1], 0.5f),
                 blobs[2],
-                blendRgb(shadeRgb(accentColor, 0.5f), blobs[3], 0.5f)};
+                blendRgb(shadeRgb(rgb, 0.5f), blobs[3], 0.5f)};
+        return new int[][]{newBase, newBlobs};
+    }
+
+    /** Renders an accent-blended cache variant. Runs on the accent
+     *  background thread (or the UI thread only on size/style changes). */
+    private Bitmap buildAccentCache(int w, int h, int style,
+                                    int[] newBase, int[] newBlobs) {
         try {
             Bitmap bmp = Bitmap.createBitmap(w + 64, h + 64, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(bmp);
             c.translate(32, 32);
-            float[] dir = BASE_DIRS[gradientStyle];
+            float[] dir = BASE_DIRS[style];
             Paint bg = new Paint();
             bg.setShader(new LinearGradient(
                     dir[0] * w, dir[1] * h, dir[2] * w, dir[3] * h,
@@ -321,17 +431,14 @@ public class AuroraView extends View {
         }
         buildShaders(w, h);
         buildBgCache(w, h);
+        cancelPendingAccent();
+        if (bgCacheTarget != null) {
+            recycleAsync(bgCacheTarget);
+            bgCacheTarget = null;
+        }
         if (accentColor != 0 && bgCache != null) {
-            // Re-apply the per-app accent palette at the new size instantly.
-            Bitmap t = buildAccentCache(w, h);
-            if (t != null) {
-                bgCache.recycle();
-                bgCache = t;
-                if (bgCacheTarget != null) {
-                    bgCacheTarget.recycle();
-                    bgCacheTarget = null;
-                }
-            }
+            // Re-apply the per-app accent palette at the new size (async).
+            startAccentBuild(accentColor, ++accentGeneration, true);
         }
         lastFrameNs = System.nanoTime();
     }
@@ -361,18 +468,36 @@ public class AuroraView extends View {
                 new int[]{0x59000000, 0x00000000}, null, Shader.TileMode.CLAMP));
     }
 
-    /** Additive blending without a hard API 29+ dependency (BlendMode is API 29+). */
+    private static Object cachedPlusBlendMode;
+    private static android.graphics.PorterDuffXfermode cachedAddXfermode;
+    private static boolean blendCacheInitDone;
+
+    /** Additive blending without a hard API 29+ dependency (BlendMode is API 29+).
+     *  The BlendMode/Xfermode objects are cached (reflection per build was
+     *  part of the focus-change hitch). */
     private void applyAddBlend(Paint p) {
         try {
             if (android.os.Build.VERSION.SDK_INT >= 29) {
-                Class<?> blendMode = Class.forName("android.graphics.BlendMode");
-                Object plus = java.lang.Enum.valueOf((Class) blendMode, "PLUS");
-                Paint.class.getMethod("setBlendMode", blendMode).invoke(p, plus);
+                if (!blendCacheInitDone) {
+                    synchronized (AuroraView.class) {
+                        if (!blendCacheInitDone) {
+                            Class<?> blendMode = Class.forName("android.graphics.BlendMode");
+                            cachedPlusBlendMode = java.lang.Enum.valueOf(
+                                    (Class) blendMode, "PLUS");
+                            blendCacheInitDone = true;
+                        }
+                    }
+                }
+                if (cachedPlusBlendMode != null) {
+                    Paint.class.getMethod("setBlendMode", cachedPlusBlendMode.getClass())
+                            .invoke(p, cachedPlusBlendMode);
+                }
             } else {
-                Class<?> clazz = Class.forName("android.graphics.PorterDuffXferMode");
-                java.lang.reflect.Constructor<?> cons =
-                        clazz.getConstructor(android.graphics.PorterDuff.Mode.class);
-                p.setXfermode((android.graphics.Xfermode) cons.newInstance(android.graphics.PorterDuff.Mode.ADD));
+                if (cachedAddXfermode == null) {
+                    cachedAddXfermode = new android.graphics.PorterDuffXfermode(
+                            android.graphics.PorterDuff.Mode.ADD);
+                }
+                p.setXfermode(cachedAddXfermode);
             }
         } catch (Exception ignored) {
         }
@@ -433,7 +558,7 @@ public class AuroraView extends View {
                         bgCacheTarget = null;
                         blendPaint.setAlpha(255);
                         if (old != null && old != bgCache) {
-                            old.recycle();
+                            recycleAsync(old);
                         }
                     } else {
                         postInvalidateOnAnimation(); // keep the crossfade flowing
@@ -572,6 +697,15 @@ public class AuroraView extends View {
     @Override
     protected void onDetachedFromWindow() {
         running = false;
+        mainHandler.removeCallbacks(accentDebounceRunnable);
+        if (accentFuture != null) {
+            accentFuture.cancel(false);
+            accentFuture = null;
+        }
+        if (accentExecutor != null) {
+            accentExecutor.shutdownNow();
+            accentExecutor = null;
+        }
         super.onDetachedFromWindow();
     }
 }

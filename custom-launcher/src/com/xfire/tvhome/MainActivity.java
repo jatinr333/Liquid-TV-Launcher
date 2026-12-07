@@ -1002,16 +1002,13 @@ public class MainActivity extends Activity {
 
             ensureArt(item);
             ImageView art = new ImageView(this);
-            if (mac) {
+            // Both dock styles fill the card/tile edge-to-edge (crop);
+            // intrinsic-less drawables fall back to FIT_CENTER (a crop
+            // matrix on them collapses to a speck).
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            if (item.art != null && (item.art.getIntrinsicWidth() <= 0
+                    || item.art.getIntrinsicHeight() <= 0)) {
                 art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            } else {
-                art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                if (item.art != null && (item.art.getIntrinsicWidth() <= 0
-                        || item.art.getIntrinsicHeight() <= 0)) {
-                    // No intrinsic size: CENTER_CROP matrix collapses to a
-                    // speck; FIT_CENTER renders these at view bounds instead.
-                    art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                }
             }
             int artPad = mac ? dp(3) : dp(4);
             art.setPadding(artPad, artPad, artPad, artPad);

@@ -3,6 +3,7 @@ package com.xfire.tvhome;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
@@ -83,7 +84,13 @@ public class AuroraView extends View {
     private final Paint bgPaint = new Paint();
     private final Paint[] blobPaints = new Paint[BLOBS.length];
     private final Paint particlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint blendPaint = new Paint();
+    private final Paint vignettePaint = new Paint();
     private Bitmap bgCache;
+    private Bitmap bgCacheTarget;
+    private long accentTransitionStartMs;
+    private int accentColor;
+    private static final long ACCENT_TRANSITION_MS = 650;
     private float parallaxTarget;
     private float parallaxCurrent;
     private long boostUntilMs;
@@ -100,7 +107,7 @@ public class AuroraView extends View {
 
     private boolean particlesEnabled = true;
     private int particleStyle = PARTICLE_MOTES;
-    private int moteTintColor = 0xDCEAF6FF;
+    private int moteTintColor = 0xF2E3BC; // warm white-gold PS5 dust motes
     private boolean running;
     private long lastFrameNs;
     private float density = 1f;
@@ -172,6 +179,95 @@ public class AuroraView extends View {
         invalidate();
     }
 
+    /** PS5-style dynamic backdrop: crossfade the whole gradient toward the
+     *  focused app's dominant colour. Builds one target cache from the
+     *  current style blended with the accent, then onDraw alpha-blends it
+     *  over the current cache for ~650ms (no per-frame allocation). */
+    public void setAccentColor(int color) {
+        int rgb = color & 0x00FFFFFF;
+        if (rgb == accentColor) {
+            return;
+        }
+        accentColor = rgb;
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0 || bgCache == null) {
+            return; // applied instantly on next onSizeChanged
+        }
+        if (!animationsOn()) {
+            Bitmap t = buildAccentCache(w, h);
+            if (t != null) {
+                bgCache.recycle();
+                bgCache = t;
+            }
+            invalidate();
+            return;
+        }
+        Bitmap target = buildAccentCache(w, h);
+        if (target == null) {
+            return;
+        }
+        if (bgCacheTarget != null) {
+            bgCacheTarget.recycle();
+        }
+        bgCacheTarget = target;
+        accentTransitionStartMs = System.currentTimeMillis();
+        invalidate();
+    }
+
+    private static int blendRgb(int a, int b, float t) {
+        int r = Math.round(Color.red(a) + (Color.red(b) - Color.red(a)) * t);
+        int g = Math.round(Color.green(a) + (Color.green(b) - Color.green(a)) * t);
+        int bl = Math.round(Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t);
+        return Color.rgb(r, g, bl);
+    }
+
+    private static int shadeRgb(int rgb, float f) {
+        return Color.rgb(Math.min(255, Math.round(Color.red(rgb) * f)),
+                Math.min(255, Math.round(Color.green(rgb) * f)),
+                Math.min(255, Math.round(Color.blue(rgb) * f)));
+    }
+
+    /** Renders an accent-blended variant of the current style's cache. */
+    private Bitmap buildAccentCache(int w, int h) {
+        int[] base = BASE_COLORS[gradientStyle];
+        int[] blobs = BLOB_COLORS[gradientStyle];
+        int[] newBase = new int[]{
+                blendRgb(shadeRgb(accentColor, 0.42f), base[0], 0.45f),
+                blendRgb(shadeRgb(accentColor, 0.22f), base[1], 0.45f),
+                blendRgb(shadeRgb(accentColor, 0.10f), base[2], 0.5f)};
+        int[] newBlobs = new int[]{
+                blendRgb(accentColor, blobs[0], 0.5f),
+                blendRgb(shadeRgb(accentColor, 0.75f), blobs[1], 0.5f),
+                blobs[2],
+                blendRgb(shadeRgb(accentColor, 0.5f), blobs[3], 0.5f)};
+        try {
+            Bitmap bmp = Bitmap.createBitmap(w + 64, h + 64, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            c.translate(32, 32);
+            float[] dir = BASE_DIRS[gradientStyle];
+            Paint bg = new Paint();
+            bg.setShader(new LinearGradient(
+                    dir[0] * w, dir[1] * h, dir[2] * w, dir[3] * h,
+                    newBase, null, Shader.TileMode.CLAMP));
+            c.drawRect(-32, -32, w + 64, h + 64, bg);
+            float maxDim = Math.max(w, h);
+            for (int i = 0; i < BLOBS.length; i++) {
+                Paint p = new Paint();
+                applyAddBlend(p);
+                int center = (newBlobs[i] & 0x00FFFFFF) | 0x73000000;
+                p.setShader(new RadialGradient(
+                        BLOBS[i][0] * w, BLOBS[i][1] * h, BLOBS[i][2] * maxDim,
+                        center, 0x00000000, Shader.TileMode.CLAMP));
+                c.drawCircle(BLOBS[i][0] * w, BLOBS[i][1] * h,
+                        BLOBS[i][2] * maxDim, p);
+            }
+            return bmp;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     /** When a fullscreen photo is showing, hide the opaque backdrop so only
      *  the motes overlay the photo; restore it when no photo is present. */
     public void setBackdropVisible(boolean visible) {
@@ -225,6 +321,18 @@ public class AuroraView extends View {
         }
         buildShaders(w, h);
         buildBgCache(w, h);
+        if (accentColor != 0 && bgCache != null) {
+            // Re-apply the per-app accent palette at the new size instantly.
+            Bitmap t = buildAccentCache(w, h);
+            if (t != null) {
+                bgCache.recycle();
+                bgCache = t;
+                if (bgCacheTarget != null) {
+                    bgCacheTarget.recycle();
+                    bgCacheTarget = null;
+                }
+            }
+        }
         lastFrameNs = System.nanoTime();
     }
 
@@ -246,6 +354,11 @@ public class AuroraView extends View {
             p.setShader(new RadialGradient(cx, cy, r, center, 0x00000000, Shader.TileMode.CLAMP));
             blobPaints[i] = p;
         }
+        // Soft dark vignette behind the title/clock area (top-left), so text
+        // stays readable over bright aurora blobs.
+        vignettePaint.setShader(new RadialGradient(
+                0.16f * w, 0.10f * h, 0.6f * maxDim,
+                new int[]{0x59000000, 0x00000000}, null, Shader.TileMode.CLAMP));
     }
 
     /** Additive blending without a hard API 29+ dependency (BlendMode is API 29+). */
@@ -307,6 +420,25 @@ public class AuroraView extends View {
         if (backdropEnabled) {
             if (bgCache != null) {
                 canvas.drawBitmap(bgCache, parallaxCurrent * 0.43f - 32f, -32f, null);
+                if (bgCacheTarget != null) {
+                    long elapsed = System.currentTimeMillis() - accentTransitionStartMs;
+                    float raw = Math.min(1f, elapsed / (float) ACCENT_TRANSITION_MS);
+                    float eased = 1f - (1f - raw) * (1f - raw);
+                    blendPaint.setAlpha((int) (eased * 255));
+                    canvas.drawBitmap(bgCacheTarget,
+                            parallaxCurrent * 0.43f - 32f, -32f, blendPaint);
+                    if (raw >= 1f) {
+                        Bitmap old = bgCache;
+                        bgCache = bgCacheTarget;
+                        bgCacheTarget = null;
+                        blendPaint.setAlpha(255);
+                        if (old != null && old != bgCache) {
+                            old.recycle();
+                        }
+                    } else {
+                        postInvalidateOnAnimation(); // keep the crossfade flowing
+                    }
+                }
             } else {
                 canvas.drawRect(0, 0, w, h, bgPaint);
                 for (int i = 0; i < BLOBS.length; i++) {
@@ -318,6 +450,9 @@ public class AuroraView extends View {
             }
         }
 
+        if (backdropEnabled) {
+            canvas.drawRect(0, 0, w, h, vignettePaint); // soft title-area shade
+        }
         if (!particlesEnabled) {
             if (running && Math.abs(parallaxTarget - parallaxCurrent) > 0.5f) {
                 postInvalidateOnAnimation();
@@ -361,12 +496,14 @@ public class AuroraView extends View {
                         pX[i] = random.nextFloat();
                     }
                 } else if (particleStyle == PARTICLE_MOTES) {
-                    // Dust motes: slow rise, barely-there sway.
+                    // Dust motes: slow rise through the upper background,
+                    // barely-there sway; respawn in the lower-middle so the
+                    // upper field stays populated.
                     pY[i] -= (pSpeed[i] * dt * boost) / h;
                     pX[i] += (float) (Math.sin(t * 0.35 + pPhase[i])
                             * pDrift[i] * 0.3f * dt * boost) / w;
                     if (pY[i] < -0.02f) {
-                        pY[i] = 1.02f;
+                        pY[i] = 0.45f + random.nextFloat() * 0.55f;
                         pX[i] = random.nextFloat();
                     }
                 }

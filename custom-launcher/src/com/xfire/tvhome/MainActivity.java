@@ -975,6 +975,11 @@ public class MainActivity extends Activity {
                             aurora.boostVelocity();
                         }
                         setCardFocusTint(v, item);
+                        if (aurora != null) {
+                            // PS5 dynamic backdrop: crossfade the whole
+                            // aurora gradient toward this app's colour.
+                            aurora.setAccentColor(sampleIconTint(item));
+                        }
                         // Depth: neighbours shrink slightly, everything else
                         // dims, so the focused app clearly sits in front.
                         int focusedIdx = dockCards.indexOf(v);

@@ -308,6 +308,12 @@ public class MainActivity extends Activity {
         clockTv.setShadowLayer(dp(4), 0, dp(1), 0x33000000);
         dateTv = makeText(15, Color.argb(178, 255, 255, 255), false);
         dateTv.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        // Font-padding headroom so glyph ascenders never clip at the top
+        // of their bounds (seen intermittently on the FX Pro).
+        greetingTv.setIncludeFontPadding(true);
+        clockTv.setIncludeFontPadding(true);
+        dateTv.setIncludeFontPadding(true);
+        greetingTv.setPadding(0, dp(4), 0, 0);
         greetingTv.setLetterSpacing(0.005f);
         dateTv.setLetterSpacing(0.005f);
         prepareStartup(greetingTv, 0, -dp(14));

@@ -37,13 +37,37 @@ public class HomeKeyService extends AccessibilityService {
     private static final String AMAZON_LAUNCHER = "com.amazon.tv.launcher";
     private static final long LONG_PRESS_MS = 700;
     private static final long RELAUNCH_DELAY_MS = 180;
-    private static final long HIJACK_DEBOUNCE_MS = 2000;
+    // Short: a second Home press soon after a hijack must still hijack.
+    // (Multi-fire bursts for the same Amazon appearance are handled by
+    // removeCallbacks + the Xfire-foreground re-arm in onAccessibilityEvent.)
+    private static final long HIJACK_DEBOUNCE_MS = 700;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long homeDownAt;
     private boolean homeHeldLong;
     private long lastLaunchAt;
+    private long lastVeneziaAtMs;
     private static volatile long suppressUntil;
+
+    /** If Amazon Home is still front after suppression expires (e.g. an
+     *  Appstore trampoline renewed it), hijack then — otherwise a stale
+     *  suppression window can leave the user stuck on stock Home forever. */
+    private final Runnable forceCheck = new Runnable() {
+        @Override public void run() {
+            if (SystemClock.uptimeMillis() < suppressUntil) {
+                handler.postDelayed(forceCheck, 1200);
+                return;
+            }
+            try {
+                AccessibilityNodeInfo root = getRootInActiveWindow();
+                if (root != null && isAmazonHome(root.getPackageName(),
+                        root.getClassName())) {
+                    launchXfire("force");
+                }
+            } catch (Exception ignored) {
+            }
+        }
+    };
 
     /** Debug-only logging; the routine chatter is off unless DEBUG. */
     static void d(String msg) {
@@ -96,7 +120,12 @@ public class HomeKeyService extends AccessibilityService {
      * back to Xfire after ~180 ms.
      */
     private static boolean isAmazonHome(CharSequence pkg, CharSequence cls) {
-        if (!AMAZON_LAUNCHER.contentEquals(pkg) || cls == null) {
+        // TYPE_WINDOWS_CHANGED events often carry a null package:
+        // String.contentEquals(null) throws — this crashed the service.
+        if (pkg == null || cls == null) {
+            return false;
+        }
+        if (!AMAZON_LAUNCHER.contentEquals(pkg)) {
             return false;
         }
         return cls.toString().contains("HomeActivity");
@@ -122,6 +151,9 @@ public class HomeKeyService extends AccessibilityService {
             long held = SystemClock.uptimeMillis() - homeDownAt;
             if (homeHeldLong || held >= LONG_PRESS_MS) {
                 d("long press -> leave Amazon in front");
+                // Also suppress the window-state hijack for a few seconds,
+                // otherwise it relaunches Xfire over the escape hatch.
+                suppressRedirect(4000);
                 return true;
             }
             handler.removeCallbacks(relaunch);
@@ -135,16 +167,41 @@ public class HomeKeyService extends AccessibilityService {
     public void onAccessibilityEvent(AccessibilityEvent event) {
         CharSequence pkg = event.getPackageName();
         CharSequence cls = event.getClassName();
+        if (pkg == null) {
+            return; // WINDOWS_CHANGED events can carry a null package
+        }
         d("event=" + event.getEventType() + " " + pkg + "/" + cls);
+        long nowMs = SystemClock.uptimeMillis();
+        if ("com.amazon.venezia".contentEquals(pkg)) {
+            lastVeneziaAtMs = nowMs;
+        }
+        if (isAmazonHome(pkg, cls)) {
+            // Ensure a delayed hijack even if suppression currently blocks
+            // the immediate one (checked again when suppression expires).
+            handler.removeCallbacks(forceCheck);
+            handler.postDelayed(forceCheck, 2600);
+        }
         if (SystemClock.uptimeMillis() < suppressUntil) {
             handler.removeCallbacks(relaunch);
             return;
         }
+        // Re-arm the hijack debounce whenever Xfire itself is foreground:
+        // the next Home press (even <1s later) must hijack again instead
+        // of being swallowed by the previous launch's debounce window.
+        if ("com.xfire.tvhome".contentEquals(pkg)) {
+            lastLaunchAt = 0;
+        }
         if (event.getEventType() == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (isAmazonHome(pkg, cls)) {
-                // Launcher hijack: Amazon's Home got the Home press; take over.
-                handler.removeCallbacks(relaunch);
-                handler.postDelayed(relaunch, RELAUNCH_DELAY_MS);
+                // Launcher hijack: Amazon's Home got the Home press; take
+                // over — unless an Appstore (venezia) window just appeared,
+                // in which case this Amazon Home is the Appstore trampoline
+                // and the forceCheck scheduled above will re-evaluate once
+                // the trampoline settles (venezia front = leave it alone).
+                if (nowMs - lastVeneziaAtMs >= 2500) {
+                    handler.removeCallbacks(relaunch);
+                    handler.postDelayed(relaunch, RELAUNCH_DELAY_MS);
+                }
             } else if (AMAZON_LAUNCHER.contentEquals(pkg)
                     || "com.amazon.tv.settings".contentEquals(pkg)
                     || "com.amazon.tv.settings.v2".contentEquals(pkg)
@@ -155,9 +212,9 @@ public class HomeKeyService extends AccessibilityService {
                 // Appstore also trampolines through Amazon Home and its tab can
                 // take a while to load: renew the suppression whenever its
                 // window appears so the hijack does not cut it short.
-                if ("com.amazon.venezia".contentEquals(pkg)) {
-                    suppressUntil = SystemClock.uptimeMillis() + 120000;
-                }
+                // (Venezia recency is handled via lastVeneziaAtMs above;
+                // no blanket suppression renewal — that left Home stuck
+                // on stock long after the Appstore trampoline finished.)
                 handler.removeCallbacks(relaunch);
             }
         }

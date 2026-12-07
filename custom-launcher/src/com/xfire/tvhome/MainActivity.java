@@ -290,7 +290,9 @@ public class MainActivity extends Activity {
         topBar.setGravity(Gravity.TOP);
         FrameLayout.LayoutParams topParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        topParams.setMargins(dp(48), dp(40), dp(48), 0);
+        // Top margin clears TV overscan (FX Pro crops the top edge, which
+        // was slicing the greeting/clock ascenders).
+        topParams.setMargins(dp(56), dp(64), dp(56), 0);
         root.addView(topBar, topParams);
 
         // Clock block, Apple-style (iOS lock screen / macOS): sentence-case
@@ -933,7 +935,13 @@ public class MainActivity extends Activity {
 
             ensureArt(item);
             ImageView art = new ImageView(this);
-            art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            if (item.art != null && (item.art.getIntrinsicWidth() <= 0
+                    || item.art.getIntrinsicHeight() <= 0)) {
+                // No intrinsic size: CENTER_CROP matrix collapses to a
+                // speck; FIT_CENTER renders these at view bounds instead.
+                art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            }
             art.setPadding(dp(4), dp(4), dp(4), dp(4));
             if (item.art != null) {
                 art.setImageDrawable(item.art);
@@ -1085,7 +1093,18 @@ public class MainActivity extends Activity {
         int color = Color.parseColor("#66B3FF");
         try {
             ensureArt(item);
-            Drawable d = item.art;
+            Drawable src = item.art;
+            // Sample on a copy: setBounds on the shared art drawable leaves
+            // it at 32x32, which collapses CENTER_CROP rendering for
+            // drawables without an intrinsic size (tiny speck icons).
+            Drawable d = src;
+            try {
+                if (src != null && src.getConstantState() != null) {
+                    d = src.getConstantState().newDrawable().mutate();
+                }
+            } catch (Exception ignored) {
+                d = src;
+            }
             if (d != null) {
                 int size = 32;
                 Bitmap bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
@@ -1180,14 +1199,23 @@ public class MainActivity extends Activity {
                         - art.getPaddingRight());
                 int availH = Math.max(1, ch - art.getPaddingTop()
                         - art.getPaddingBottom());
-                float scale = Math.min(availW / (float) d.getIntrinsicWidth(),
-                        availH / (float) d.getIntrinsicHeight());
-                int drawnW = Math.round(d.getIntrinsicWidth() * scale);
-                int drawnH = Math.round(d.getIntrinsicHeight() * scale);
-                il = art.getPaddingLeft() + (availW - drawnW) / 2f;
-                it = art.getPaddingTop() + (availH - drawnH) / 2f;
-                ir = Math.max(0, cw - il - drawnW);
-                ib = Math.max(0, ch - it - drawnH);
+                if (art.getScaleType() == ImageView.ScaleType.CENTER_CROP) {
+                    // Icon fills the padded box (cropped overflow): rim
+                    // insets are just the padding on each side.
+                    il = art.getPaddingLeft();
+                    it = art.getPaddingTop();
+                    ir = art.getPaddingRight();
+                    ib = art.getPaddingBottom();
+                } else {
+                    float scale = Math.min(availW / (float) d.getIntrinsicWidth(),
+                            availH / (float) d.getIntrinsicHeight());
+                    int drawnW = Math.round(d.getIntrinsicWidth() * scale);
+                    int drawnH = Math.round(d.getIntrinsicHeight() * scale);
+                    il = art.getPaddingLeft() + (availW - drawnW) / 2f;
+                    it = art.getPaddingTop() + (availH - drawnH) / 2f;
+                    ir = Math.max(0, cw - il - drawnW);
+                    ib = Math.max(0, ch - it - drawnH);
+                }
             }
         } catch (Exception ignored) {
         }

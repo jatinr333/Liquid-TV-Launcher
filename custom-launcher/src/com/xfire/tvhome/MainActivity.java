@@ -13,6 +13,7 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.Color;
@@ -956,6 +957,14 @@ public class MainActivity extends Activity {
             sheen.setVisibility(View.INVISIBLE);
             card.addView(sheen);
 
+            // Focus-rim overlay drawn ON TOP of the icon (a card background
+            // stroke is hidden under opaque square icons — top edge lost).
+            FocusRimView focusRim = new FocusRimView(this);
+            focusRim.setTag("focusRim");
+            focusRim.setLayoutParams(new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            card.addView(focusRim);
+
             card.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { launchApp(item, v); }
             });
@@ -1002,7 +1011,7 @@ public class MainActivity extends Activity {
                         // No overlay pill: the card's own selector + scale shows focus.
                     }
                     if (!hasFocus) {
-                        v.setBackground(null);
+                        clearCardFocusTint(v);
                     }
                     v.setElevation(hasFocus ? dp(22) : dp(2));
                     v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
@@ -1114,19 +1123,39 @@ public class MainActivity extends Activity {
         return color;
     }
 
+    private FocusRimView findFocusRim(View card) {
+        if (card instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) card;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                if (group.getChildAt(i) instanceof FocusRimView) {
+                    return (FocusRimView) group.getChildAt(i);
+                }
+            }
+        }
+        return null;
+    }
+
+    private void clearCardFocusTint(View card) {
+        FocusRimView rim = findFocusRim(card);
+        if (rim != null) {
+            rim.clearRim();
+        } else {
+            card.setBackground(null);
+        }
+    }
+
     /** Rims the focused card with a tinted stroke that hugs the icon's
      *  actual fitted rect (FIT_CENTER letterboxing included), not the
      *  whole card bounds — square icons in wide cards would otherwise
-     *  show a wide overflowing U-shaped outline. */
+     *  show a wide overflowing U-shaped outline. Drawn by an overlay view
+     *  on top of the icon so all four edges render (a background stroke
+     *  loses its top edge under opaque square icons). */
     private void setCardFocusTint(View card, AppItem item) {
         int tint = sampleIconTint(item);
-        GradientDrawable stroke = new GradientDrawable();
-        stroke.setShape(GradientDrawable.RECTANGLE);
-        stroke.setCornerRadius(dp(10));
-        stroke.setColor(Color.TRANSPARENT);
-        stroke.setStroke(dp(2), Color.argb(230, Color.red(tint),
-                Color.green(tint), Color.blue(tint)));
-        Drawable bg = stroke;
+        float il = dp(4);
+        float it = dp(4);
+        float ir = dp(4);
+        float ib = dp(4);
         try {
             ImageView art = null;
             if (card instanceof ViewGroup) {
@@ -1151,15 +1180,26 @@ public class MainActivity extends Activity {
                         availH / (float) d.getIntrinsicHeight());
                 int drawnW = Math.round(d.getIntrinsicWidth() * scale);
                 int drawnH = Math.round(d.getIntrinsicHeight() * scale);
-                int il = art.getPaddingLeft() + (availW - drawnW) / 2;
-                int it = art.getPaddingTop() + (availH - drawnH) / 2;
-                int ir = Math.max(0, cw - il - drawnW);
-                int ib = Math.max(0, ch - it - drawnH);
-                bg = new InsetDrawable(stroke, il, it, ir, ib);
+                il = art.getPaddingLeft() + (availW - drawnW) / 2f;
+                it = art.getPaddingTop() + (availH - drawnH) / 2f;
+                ir = Math.max(0, cw - il - drawnW);
+                ib = Math.max(0, ch - it - drawnH);
             }
         } catch (Exception ignored) {
         }
-        card.setBackground(bg);
+        FocusRimView rim = findFocusRim(card);
+        if (rim != null) {
+            rim.setRim(tint, il, it, ir, ib);
+        } else {
+            GradientDrawable stroke = new GradientDrawable();
+            stroke.setShape(GradientDrawable.RECTANGLE);
+            stroke.setCornerRadius(dp(10));
+            stroke.setColor(Color.TRANSPARENT);
+            stroke.setStroke(dp(2), Color.argb(230, Color.red(tint),
+                    Color.green(tint), Color.blue(tint)));
+            card.setBackground(new InsetDrawable(stroke,
+                    (int) il, (int) it, (int) ir, (int) ib));
+        }
         try {
             card.setOutlineSpotShadowColor(Color.argb(200, Color.red(tint),
                     Color.green(tint), Color.blue(tint)));
@@ -3543,6 +3583,58 @@ public class MainActivity extends Activity {
             }
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    /** Tinted focus rim drawn on top of the dock icon: a rounded-rect
+     *  stroke centred on the icon's fitted-rect edge, so all four sides
+     *  render over opaque square icons (drawable backgrounds hid the top). */
+    private static final class FocusRimView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float density;
+        private float insetL;
+        private float insetT;
+        private float insetR;
+        private float insetB;
+        private boolean rimVisible;
+
+        FocusRimView(android.content.Context context) {
+            super(context);
+            density = getResources().getDisplayMetrics().density;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2.2f * density);
+        }
+
+        void setRim(int tint, float l, float t, float r, float b) {
+            paint.setColor(Color.argb(235, Color.red(tint),
+                    Color.green(tint), Color.blue(tint)));
+            insetL = l;
+            insetT = t;
+            insetR = r;
+            insetB = b;
+            rimVisible = true;
+            invalidate();
+        }
+
+        void clearRim() {
+            rimVisible = false;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            if (!rimVisible) {
+                return;
+            }
+            float half = paint.getStrokeWidth() / 2f;
+            float left = Math.max(half, insetL - half);
+            float top = Math.max(half, insetT - half);
+            float right = getWidth() - Math.max(half, insetR - half);
+            float bottom = getHeight() - Math.max(half, insetB - half);
+            if (right > left && bottom > top) {
+                canvas.drawRoundRect(new RectF(left, top, right, bottom),
+                        10f * density, 10f * density, paint);
+            }
+        }
     }
 
     /** Diagonal light-sheen sweep for focused cards; shader/matrix reused, no per-frame allocation. */

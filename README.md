@@ -187,8 +187,9 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
 - Dock defaults to Netflix/YouTube/Prime Video/Disney+/Spotify/Apple TV when
   installed; hold **OK** (or press **Menu**) on any dock card to open its
   context menu (Pin/Unpin, Move Left/Right, App Info). The dock is two
-  rows: row 1 shows the first 7 apps, and pressing **Down** expands row 2
-  with the remaining apps (**Up** collapses back to row 1). Settings →
+  rows of 7 apps: row 1 shows the first 7 apps, and pressing **Down**
+  expands the next row (up to 4 rows / 28 apps; **Up** collapses one row
+  at a time; apps beyond the dock stay in the All Apps drawer). Settings →
   **Dock style** switches between this PS5 strip dock and a macOS-style
   glass dock (centered translucent bars, upright icons with proximity
   magnification from the baseline and floating tooltip labels; same

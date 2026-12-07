@@ -156,9 +156,19 @@ public class MainActivity extends Activity {
     private LinearLayout dockRow;
     private LinearLayout dockRow1;
     private LinearLayout dockRow2;
+    /** All dock rows (7 apps each, up to DOCK_MAX_ROWS); rows beyond the
+     *  first start GONE and are revealed by D-pad Down expansion. */
+    private final List<LinearLayout> dockRows = new ArrayList<>();
     private final List<View> dockCards = new ArrayList<>();
+    /** True while more than the first dock row is visible (kept for the
+     *  hint/context code; dockVisibleRows is the source of truth). */
     private boolean dockSecondRowOpen;
+    private int dockVisibleRows = 1;
+    private int dockTotalRows = 1;
     private static final int DOCK_FIRST_ROW_COUNT = 7;
+    /** Dock rows of 7 apps each, expanded with D-pad Down up to 4 rows
+     *  (28 dock apps); any remaining apps live in the All Apps drawer. */
+    private static final int DOCK_MAX_ROWS = 4;
     private FrameLayout drawerPanel;
     private FrameLayout settingsPanel;
     private FrameLayout fireTvPanel;
@@ -293,8 +303,9 @@ public class MainActivity extends Activity {
         FrameLayout.LayoutParams topParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         // Top margin clears TV overscan (FX Pro crops the top edge, which
-        // was slicing the greeting/clock ascenders).
-        topParams.setMargins(dp(56), dp(64), dp(56), 0);
+        // was slicing the greeting/clock ascenders) while keeping the
+        // clock block and corner pills close to the top edge.
+        topParams.setMargins(dp(56), dp(32), dp(56), 0);
         root.addView(topBar, topParams);
 
         // Clock block, Apple-style (iOS lock screen / macOS): sentence-case
@@ -322,6 +333,8 @@ public class MainActivity extends Activity {
         prepareStartup(clockTv, 0, -dp(14));
         prepareStartup(dateTv, 0, -dp(14));
         clockCol.addView(greetingTv);
+        // Greeting title removed: clock numerals sit at the top directly.
+        greetingTv.setVisibility(View.GONE);
         clockCol.addView(clockTv);
         // Tiny low-opacity status indicators under the clock (Wi-Fi /
         // Bluetooth connected / Private DNS hostname). Refreshed in
@@ -409,6 +422,8 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hintParams.gravity = Gravity.BOTTOM | Gravity.LEFT;
         hintParams.setMargins(dp(56), 0, 0, dp(124));
+        // Hint line removed ("Hold OK to pin · MENU for Settings").
+        hudHint.setVisibility(View.GONE);
         prepareStartup(hudHint, 0, dp(10));
         root.addView(hudHint, hintParams);
 
@@ -898,11 +913,22 @@ public class MainActivity extends Activity {
     }
 
     private int dockCollapsedDp() {
-        return dockStyle() == 1 ? 90 : 128;
+        return dockHeightForRows(1);
     }
 
     private int dockExpandedDp() {
-        return dockStyle() == 1 ? 170 : 192;
+        return dockHeightForRows(2);
+    }
+
+    /** Dock wrap height for a given number of visible rows. macOS bars
+     *  are taller/wider so magnified icons (1.5x of 64dp = 96dp tall,
+     *  neighbours shifted aside) fit and display fully inside the glass
+     *  instead of spilling over its border. */
+    private int dockHeightForRows(int visibleRows) {
+        int rows = Math.max(1, visibleRows);
+        return dockStyle() == 1
+                ? 142 + (rows - 1) * 122
+                : 128 + (rows - 1) * 64;
     }
 
     private GradientDrawable dockBarBackground() {
@@ -928,8 +954,11 @@ public class MainActivity extends Activity {
     private void buildDock() {
         dockRow.removeAllViews();
         dockCards.clear();
-        // Start collapsed (first row only); D-pad Down expands row 2.
+        dockRows.clear();
+        // Start collapsed (first row only); D-pad Down expands the next
+        // row of 7 (up to DOCK_MAX_ROWS rows).
         dockSecondRowOpen = false;
+        dockVisibleRows = 1;
         if (hudDockWrap != null) {
             FrameLayout.LayoutParams wrapLp =
                     (FrameLayout.LayoutParams) hudDockWrap.getLayoutParams();
@@ -946,15 +975,10 @@ public class MainActivity extends Activity {
             dockChevronIv.setVisibility(dockApps.size() > DOCK_FIRST_ROW_COUNT
                     ? View.VISIBLE : View.GONE);
         }
-        dockRow1 = makeDockRow();
-        dockRow2 = makeDockRow();
-        dockRow2.setVisibility(View.GONE);
-        dockRow.addView(dockRow1, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout.LayoutParams row2Lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        row2Lp.topMargin = dp(8);
-        dockRow.addView(dockRow2, row2Lp);
+        int totalCards = Math.min(dockApps.size(),
+                DOCK_FIRST_ROW_COUNT * DOCK_MAX_ROWS);
+        dockTotalRows = Math.max(1, (totalCards + DOCK_FIRST_ROW_COUNT - 1)
+                / DOCK_FIRST_ROW_COUNT);
         final boolean mac = dockStyle() == 1;
         if (mac) {
             // macOS dock: one centered glass bar per row (fill the viewport
@@ -962,27 +986,47 @@ public class MainActivity extends Activity {
             dockScroll.setFillViewport(true);
             dockRow.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             dockRow.setPadding(0, 0, 0, dp(14));
-            dockRow1.setBackground(dockBarBackground());
-            dockRow2.setBackground(dockBarBackground());
-            dockRow1.setPadding(dp(12), dp(8), dp(12), dp(8));
-            dockRow2.setPadding(dp(12), dp(8), dp(12), dp(8));
         } else {
             dockScroll.setFillViewport(false);
             dockRow.setGravity(Gravity.BOTTOM);
             dockRow.setPadding(dp(56), 0, dp(56), dp(8));
-            dockRow1.setBackground(null);
-            dockRow2.setBackground(null);
-            dockRow1.setPadding(0, 0, 0, 0);
-            dockRow2.setPadding(0, 0, 0, 0);
         }
+        for (int r = 0; r < dockTotalRows; r++) {
+            LinearLayout rowView = makeDockRow();
+            if (r > 0) {
+                rowView.setVisibility(View.GONE);
+            }
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (r > 0) {
+                rowLp.topMargin = dp(8);
+            }
+            dockRow.addView(rowView, rowLp);
+            dockRows.add(rowView);
+            if (mac) {
+                rowView.setBackground(dockBarBackground());
+                // Wide side padding contains neighbour displacement at
+                // the bar ends; 38dp top padding holds the focused
+                // icon's 1.5x growth (32dp above its layout top) inside
+                // the glass.
+                rowView.setPadding(dp(28), dp(38), dp(28), dp(10));
+            } else {
+                rowView.setBackground(null);
+                rowView.setPadding(0, 0, 0, 0);
+            }
+        }
+        dockRow1 = dockRows.get(0);
+        dockRow2 = dockRows.size() > 1 ? dockRows.get(1) : null;
         boolean labelsAlways = prefs.getInt(KEY_LABELS, 1) == 0;
-        for (int idx = 0; idx < dockApps.size(); idx++) {
+        int dockCardCount = totalCards;
+        for (int idx = 0; idx < dockCardCount; idx++) {
             final AppItem item = dockApps.get(idx);
             FrameLayout card = new FrameLayout(this);
-            // PS5: wide 112x63 banner cards. macOS: upright 56x56 icons.
+            // PS5: wide 112x63 banner cards. macOS: upright 64x64 icons.
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    mac ? dp(56) : dp(112), mac ? dp(56) : dp(63));
-            lp.setMargins(mac ? dp(4) : dp(7), 0, mac ? dp(4) : dp(7), 0);
+                    mac ? dp(64) : dp(112), mac ? dp(64) : dp(63));
+            lp.setMargins(mac ? dp(5) : dp(7), 0, mac ? dp(5) : dp(7), 0);
             card.setLayoutParams(lp);
             if (mac) {
                 card.setClipChildren(false); // tooltip label floats above
@@ -1002,18 +1046,35 @@ public class MainActivity extends Activity {
 
             ensureArt(item);
             ImageView art = new ImageView(this);
-            // Both dock styles fill the card/tile edge-to-edge (crop);
-            // intrinsic-less drawables fall back to FIT_CENTER (a crop
-            // matrix on them collapses to a speck).
-            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            if (item.art != null && (item.art.getIntrinsicWidth() <= 0
-                    || item.art.getIntrinsicHeight() <= 0)) {
+            if (mac) {
+                // macOS dock icons are the apps' square glyphs, not their
+                // wide banners: use the square launcher icon (whole icon
+                // fitted inside the tile, never cropped).
                 art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            } else {
+                // PS5 cards fill edge-to-edge (crop), except drawables
+                // without intrinsic size (crop matrix collapses them).
+                art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                if (item.art != null && (item.art.getIntrinsicWidth() <= 0
+                        || item.art.getIntrinsicHeight() <= 0)) {
+                    art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                }
             }
             int artPad = mac ? dp(3) : dp(4);
             art.setPadding(artPad, artPad, artPad, artPad);
-            if (item.art != null) {
-                art.setImageDrawable(item.art);
+            Drawable dockArt = item.art;
+            if (mac) {
+                try {
+                    Drawable squareIcon = getPackageManager()
+                            .getApplicationIcon(item.pkg);
+                    if (squareIcon != null) {
+                        dockArt = squareIcon;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            if (dockArt != null) {
+                art.setImageDrawable(dockArt);
             }
             card.addView(art, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1080,23 +1141,53 @@ public class MainActivity extends Activity {
                         }
                         // Depth: neighbours shrink slightly, everything else
                         // dims, so the focused app clearly sits in front.
+                        // macOS: cosine-bell magnification steps (focused
+                        // 1.5x, then 1.32/1.14/1.05) growing from the dock
+                        // baseline, with neighbours shifting aside so the
+                        // grown icons do not overlap. Same row only — the
+                        // second row is a separate bar.
                         int focusedIdx = dockCards.indexOf(v);
+                        ViewGroup focusedParent = v.getParent() instanceof ViewGroup
+                                ? (ViewGroup) v.getParent() : null;
+                        int focusedRowIdx = focusedParent != null
+                                ? focusedParent.indexOfChild(v) : focusedIdx;
                         for (int i = 0; i < dockCards.size(); i++) {
                             if (i == focusedIdx) {
                                 continue;
                             }
                             View other = dockCards.get(i);
                             int dist = Math.abs(i - focusedIdx);
-                            float s = macDock
-                                    ? (dist == 1 ? 1.3f : dist == 2 ? 1.12f : 1f)
-                                    : (dist == 1 ? 0.96f : 1f);
+                            float s;
+                            float shiftX = 0f;
+                            float otherAlpha;
                             if (macDock) {
+                                boolean sameRow = focusedParent != null
+                                        && other.getParent() == focusedParent;
+                                int otherRowIdx = sameRow
+                                        ? focusedParent.indexOfChild(other) : -1;
+                                int rowDist = sameRow
+                                        ? Math.abs(otherRowIdx - focusedRowIdx)
+                                        : Integer.MAX_VALUE;
+                                s = rowDist == 1 ? 1.32f
+                                        : rowDist == 2 ? 1.14f
+                                        : rowDist == 3 ? 1.05f : 1f;
+                                int shiftDp = rowDist == 1 ? 13
+                                        : rowDist == 2 ? 20
+                                        : rowDist == 3 ? 23
+                                        : rowDist == Integer.MAX_VALUE ? 0 : 24;
+                                float dir = otherRowIdx > focusedRowIdx ? 1f : -1f;
+                                shiftX = dir * dp(shiftDp);
+                                otherAlpha = rowDist <= 3 ? 1f : 0.92f;
                                 other.setPivotX(other.getWidth() / 2f);
                                 other.setPivotY(other.getHeight());
+                            } else {
+                                s = dist == 1 ? 0.96f : 1f;
+                                otherAlpha = 0.82f;
                             }
                             other.animate().scaleX(s).scaleY(s)
+                                    .translationX(shiftX)
                                     .translationY(0f)
-                                    .alpha(macDock ? 0.92f : 0.82f)
+                                    .alpha(otherAlpha)
                                     .setDuration(animMs(240))
                                     .setInterpolator(new OvershootInterpolator(1.2f)).start();
                             other.setElevation(dp(2));
@@ -1119,6 +1210,7 @@ public class MainActivity extends Activity {
                     float focusedScale = macDock ? 1.5f : 1.15f;
                     v.animate().scaleX(hasFocus ? focusedScale : 1f)
                             .scaleY(hasFocus ? focusedScale : 1f)
+                            .translationX(0f)
                             .translationY(hasFocus && !macDock ? -dp(7) : 0f)
                             .alpha(hasFocus ? 1f : (macDock ? 0.92f : 0.82f))
                             .setDuration(animMs(240))
@@ -1156,10 +1248,14 @@ public class MainActivity extends Activity {
                             // macOS bars are centered and only scroll when
                             // they overflow the viewport (row 2 with many
                             // apps); row 1 unexpanded always fits: stay 0.
+                            // When scrolling, centre the focused card so
+                            // it (and its row) stays in view.
                             int maxScroll = Math.max(0, dockRow.getWidth()
                                     - dockScroll.getWidth());
-                            int target = Math.min(
-                                    Math.max(0, absLeft - dp(96)), maxScroll);
+                            int target = Math.min(Math.max(0,
+                                    absLeft + v.getWidth() / 2
+                                            - dockScroll.getWidth() / 2),
+                                    maxScroll);
                             dockScroll.smoothScrollTo(target, 0);
                         } else {
                             dockScroll.smoothScrollTo(
@@ -1168,7 +1264,7 @@ public class MainActivity extends Activity {
                     }
                 }
             });
-            (idx < DOCK_FIRST_ROW_COUNT ? dockRow1 : dockRow2).addView(card);
+            dockRows.get(idx / DOCK_FIRST_ROW_COUNT).addView(card);
             dockCards.add(card);
 
             // Staggered launch wave: cards cascade up into place.
@@ -1373,8 +1469,9 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * D-pad Down on row 1 expands the second row (remaining apps) and moves
-     * focus into it; D-pad Up on row 2 collapses back to row 1. Returns true
+     * D-pad Down moves to the next dock row of 7, expanding it first when
+     * it is the next hidden row (up to DOCK_MAX_ROWS rows); D-pad Up moves
+     * back up and collapses the last row when leaving it. Returns true
      * when the key was consumed by dock navigation.
      */
     private boolean handleDockVerticalKey(int keyCode) {
@@ -1383,18 +1480,25 @@ public class MainActivity extends Activity {
         if (idx < 0) {
             return false;
         }
+        int row = idx / DOCK_FIRST_ROW_COUNT;
+        int col = idx % DOCK_FIRST_ROW_COUNT;
         if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
-            if (idx >= DOCK_FIRST_ROW_COUNT) {
-                return true; // already on row 2: stay put
+            int targetRow = row + 1;
+            if (targetRow >= dockTotalRows) {
+                return true; // last row: stay put
             }
-            if (dockCards.size() <= DOCK_FIRST_ROW_COUNT) {
-                return false; // no second row exists
+            if (targetRow >= dockVisibleRows) {
+                playSelect();
+                setDockVisibleRows(targetRow + 1);
             }
-            playSelect();
-            setSecondRowOpen(true);
-            int targetIdx = Math.min(DOCK_FIRST_ROW_COUNT + idx, dockCards.size() - 1);
+            int targetIdx = Math.min(targetRow * DOCK_FIRST_ROW_COUNT + col,
+                    dockCards.size() - 1);
+            // Clamp to the last card of the target row (short last row).
+            int rowEnd = Math.min((targetRow + 1) * DOCK_FIRST_ROW_COUNT,
+                    dockCards.size()) - 1;
+            targetIdx = Math.min(targetIdx, rowEnd);
             final View target = dockCards.get(targetIdx);
-            dockRow2.post(new Runnable() {
+            target.post(new Runnable() {
                 @Override public void run() {
                     target.requestFocus();
                 }
@@ -1402,31 +1506,48 @@ public class MainActivity extends Activity {
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
-            if (idx < DOCK_FIRST_ROW_COUNT) {
+            if (row == 0) {
                 return false; // row 1: let default focus search happen
             }
-            int col = idx - DOCK_FIRST_ROW_COUNT;
-            int targetIdx = Math.min(col, DOCK_FIRST_ROW_COUNT - 1);
+            int targetRow = row - 1;
+            int targetIdx = Math.min(targetRow * DOCK_FIRST_ROW_COUNT + col,
+                    dockCards.size() - 1);
+            int rowEnd = Math.min((targetRow + 1) * DOCK_FIRST_ROW_COUNT,
+                    dockCards.size()) - 1;
+            targetIdx = Math.min(targetIdx, rowEnd);
             dockCards.get(targetIdx).requestFocus();
-            setSecondRowOpen(false);
+            if (row == dockVisibleRows - 1 && dockVisibleRows > 1) {
+                setDockVisibleRows(dockVisibleRows - 1);
+            }
             return true;
         }
         return false;
     }
 
-    /** Expands/collapses the second dock row: the dock wrap grows upward
-     *  from the bottom edge (118dp <-> 182dp) and row 2 fades/slides in.
-     *  The hint fades out while expanded (it would sit on row 1). */
+    /** Legacy two-row wrapper: true expands to the second row. */
     private void setSecondRowOpen(final boolean open) {
-        dockSecondRowOpen = open;
-        if (dockRow2 == null || hudDockWrap == null) {
+        setDockVisibleRows(open ? 2 : 1);
+    }
+
+    /** Shows/hides dock rows: the dock wrap grows upward from the bottom
+     *  edge and the newly revealed row fades/slides in (or the last row
+     *  fades out when collapsing). The hint fades out while expanded
+     *  (it would sit on row 1). */
+    private void setDockVisibleRows(final int rows) {
+        final int targetRows = Math.max(1, Math.min(rows, dockTotalRows));
+        final int oldRows = dockVisibleRows;
+        dockVisibleRows = targetRows;
+        dockSecondRowOpen = targetRows > 1;
+        if (dockRows.isEmpty() || hudDockWrap == null) {
             return;
         }
         if (hudHint != null) {
-            hudHint.animate().alpha(open ? 0f : 1f).setDuration(animMs(200)).start();
+            hudHint.animate().alpha(dockSecondRowOpen ? 0f : 1f)
+                    .setDuration(animMs(200)).start();
         }
         if (dockChevronIv != null) {
-            dockChevronIv.animate().rotation(open ? 180f : 0f)
+            dockChevronIv.animate()
+                    .rotation(targetRows >= dockTotalRows ? 180f : 0f)
                     .setDuration(animMs(220)).start();
         }
         FrameLayout.LayoutParams wrapLp =
@@ -1435,33 +1556,44 @@ public class MainActivity extends Activity {
             return;
         }
         final int fromH = wrapLp.height;
-        final int toH = dp(open ? dockExpandedDp() : dockCollapsedDp());
+        final int toH = dp(dockHeightForRows(targetRows));
         if (!animationsOn()) {
             wrapLp.height = toH;
             hudDockWrap.setLayoutParams(wrapLp);
-            dockRow2.setVisibility(open ? View.VISIBLE : View.GONE);
-            dockRow2.setAlpha(1f);
-            dockRow2.setTranslationY(0f);
+            for (int i = 0; i < dockRows.size(); i++) {
+                LinearLayout rowView = dockRows.get(i);
+                rowView.setVisibility(i < targetRows ? View.VISIBLE : View.GONE);
+                rowView.setAlpha(1f);
+                rowView.setTranslationY(0f);
+            }
             return;
         }
-        if (open) {
-            dockRow2.setVisibility(View.VISIBLE);
-            dockRow2.setAlpha(0f);
-            dockRow2.setTranslationY(dp(12));
-            dockRow2.animate().alpha(1f).translationY(0f)
+        if (targetRows > oldRows) {
+            final LinearLayout shown = dockRows.get(targetRows - 1);
+            shown.setVisibility(View.VISIBLE);
+            shown.setAlpha(0f);
+            shown.setTranslationY(dp(12));
+            shown.animate().alpha(1f).translationY(0f)
                     .setDuration(animMs(220))
                     .setInterpolator(new DecelerateInterpolator()).start();
-        } else {
-            dockRow2.animate().alpha(0f)
-                    .setDuration(animMs(160))
-                    .setInterpolator(new DecelerateInterpolator())
-                    .setListener(new AnimatorListenerAdapter() {
-                        @Override public void onAnimationEnd(Animator animation) {
-                            if (!dockSecondRowOpen && dockRow2 != null) {
-                                dockRow2.setVisibility(View.GONE);
-                            }
-                        }
-                    }).start();
+        } else if (targetRows < oldRows) {
+            for (int i = targetRows; i < dockRows.size(); i++) {
+                final LinearLayout hidden = dockRows.get(i);
+                if (i == targetRows) {
+                    hidden.animate().alpha(0f)
+                            .setDuration(animMs(160))
+                            .setInterpolator(new DecelerateInterpolator())
+                            .setListener(new AnimatorListenerAdapter() {
+                                @Override public void onAnimationEnd(Animator animation) {
+                                    if (dockRows.indexOf(hidden) >= dockVisibleRows) {
+                                        hidden.setVisibility(View.GONE);
+                                    }
+                                }
+                            }).start();
+                } else {
+                    hidden.setVisibility(View.GONE);
+                }
+            }
         }
         ValueAnimator heightAnim = ValueAnimator.ofInt(fromH, toH);
         heightAnim.setDuration(animMs(220));
@@ -2901,9 +3033,8 @@ public class MainActivity extends Activity {
 
         FrameLayout.LayoutParams lp =
                 (FrameLayout.LayoutParams) contextCol.getLayoutParams();
-        lp.bottomMargin = dp(dockStyle() == 1
-                ? (dockSecondRowOpen ? 186 : 106)
-                : (dockSecondRowOpen ? 186 : 122));
+        int dockH = dockHeightForRows(Math.max(1, dockVisibleRows));
+        lp.bottomMargin = dp(dockStyle() == 1 ? dockH + 16 : dockH - 6);
         contextCol.setLayoutParams(lp);
         contextPanel.setVisibility(View.VISIBLE);
         contextPanel.setScaleX(0.96f);
@@ -2937,9 +3068,12 @@ public class MainActivity extends Activity {
             @Override public void run() {
                 View card = dockRow.findViewWithTag(pkg);
                 if (card != null) {
-                    if (dockRow2 != null && card.getParent() == dockRow2
-                            && !dockSecondRowOpen) {
-                        setSecondRowOpen(true);
+                    int cardIdx = dockCards.indexOf(card);
+                    if (cardIdx >= 0) {
+                        int cardRow = cardIdx / DOCK_FIRST_ROW_COUNT;
+                        if (cardRow >= dockVisibleRows) {
+                            setDockVisibleRows(cardRow + 1);
+                        }
                     }
                     card.requestFocus();
                 } else {

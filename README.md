@@ -188,7 +188,11 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   installed; hold **OK** (or press **Menu**) on any dock card to open its
   context menu (Pin/Unpin, Move Left/Right, App Info). The dock is two
   rows: row 1 shows the first 7 apps, and pressing **Down** expands row 2
-  with the remaining apps (**Up** collapses back to row 1). **Next Photo**,
+  with the remaining apps (**Up** collapses back to row 1). Settings →
+  **Dock style** switches between this PS5 strip dock and a macOS-style
+  glass dock (centered translucent bars, upright icons with proximity
+  magnification from the baseline and floating tooltip labels; same
+  two-row Down/Up behaviour). **Next Photo**,
   **Fire TV**, **Settings** and **Original Settings** are icon-only pills
   top-right (labels kept as content descriptions and shown above the
   focused pill; sliders icon for Original Settings, gear for Xfire's).

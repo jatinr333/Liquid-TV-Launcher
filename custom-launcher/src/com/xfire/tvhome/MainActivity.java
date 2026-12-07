@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     private static final String KEY_SOUNDS = "ui_sounds";
     private static final String KEY_CLOCK_24 = "clock_24";
     private static final String KEY_GRADIENT = "gradient_style";
+    private static final String KEY_DOCK_STYLE = "dock_style"; // 0 PS5, 1 macOS
     private static final String KEY_PHOTO_AUTO = "photo_auto";
 
     private static final int[] PHOTO_SECS = {0, 30, 60, 300, 3600};
@@ -175,6 +176,7 @@ public class MainActivity extends Activity {
     private TextView soundsRowValue;
     private TextView clockRowValue;
     private TextView gradientRowValue;
+    private TextView dockStyleRowValue;
     private TextView photoAutoRowValue;
 
     private GradientDrawable dockScrimGradient;
@@ -890,6 +892,39 @@ public class MainActivity extends Activity {
 
     // ------------------------------------------------------------------ dock
 
+    /** Dock design: 0 = PS5 strip (default), 1 = macOS glass dock. */
+    private int dockStyle() {
+        return prefs != null ? prefs.getInt(KEY_DOCK_STYLE, 0) : 0;
+    }
+
+    private int dockCollapsedDp() {
+        return dockStyle() == 1 ? 90 : 128;
+    }
+
+    private int dockExpandedDp() {
+        return dockStyle() == 1 ? 170 : 192;
+    }
+
+    private GradientDrawable dockBarBackground() {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(24));
+        g.setColor(Color.argb(115, 16, 20, 28));
+        // macOS glass edge: a clear light border around the bar.
+        g.setStroke(dp(2), Color.argb(120, 255, 255, 255));
+        return g;
+    }
+
+    /** Subtle rounded tile border behind each mac-dock icon. */
+    private GradientDrawable macIconTileBackground() {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(14));
+        g.setColor(Color.argb(20, 255, 255, 255));
+        g.setStroke(dp(1), Color.argb(60, 255, 255, 255));
+        return g;
+    }
+
     private void buildDock() {
         dockRow.removeAllViews();
         dockCards.clear();
@@ -899,7 +934,7 @@ public class MainActivity extends Activity {
             FrameLayout.LayoutParams wrapLp =
                     (FrameLayout.LayoutParams) hudDockWrap.getLayoutParams();
             if (wrapLp != null) {
-                wrapLp.height = dp(128);
+                wrapLp.height = dp(dockCollapsedDp());
                 hudDockWrap.setLayoutParams(wrapLp);
             }
         }
@@ -920,17 +955,43 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         row2Lp.topMargin = dp(8);
         dockRow.addView(dockRow2, row2Lp);
+        final boolean mac = dockStyle() == 1;
+        if (mac) {
+            // macOS dock: one centered glass bar per row (fill the viewport
+            // width so the bars center; scroll when a bar overflows).
+            dockScroll.setFillViewport(true);
+            dockRow.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            dockRow.setPadding(0, 0, 0, dp(14));
+            dockRow1.setBackground(dockBarBackground());
+            dockRow2.setBackground(dockBarBackground());
+            dockRow1.setPadding(dp(12), dp(8), dp(12), dp(8));
+            dockRow2.setPadding(dp(12), dp(8), dp(12), dp(8));
+        } else {
+            dockScroll.setFillViewport(false);
+            dockRow.setGravity(Gravity.BOTTOM);
+            dockRow.setPadding(dp(56), 0, dp(56), dp(8));
+            dockRow1.setBackground(null);
+            dockRow2.setBackground(null);
+            dockRow1.setPadding(0, 0, 0, 0);
+            dockRow2.setPadding(0, 0, 0, 0);
+        }
         boolean labelsAlways = prefs.getInt(KEY_LABELS, 1) == 0;
         for (int idx = 0; idx < dockApps.size(); idx++) {
             final AppItem item = dockApps.get(idx);
             FrameLayout card = new FrameLayout(this);
-            // Compact dock cards (112x63dp, was 168x94): the dock row is a
-            // slim strip flush with the bottom edge now, not a big shelf.
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(112), dp(63));
-            lp.setMargins(dp(7), 0, dp(7), 0);
+            // PS5: wide 112x63 banner cards. macOS: upright 56x56 icons.
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    mac ? dp(56) : dp(112), mac ? dp(56) : dp(63));
+            lp.setMargins(mac ? dp(4) : dp(7), 0, mac ? dp(4) : dp(7), 0);
             card.setLayoutParams(lp);
-            // No card background: borderless full-size icon only (focus is
-            // shown by scale + lift + sheen, like the drawer tiles).
+            if (mac) {
+                card.setClipChildren(false); // tooltip label floats above
+            }
+            // PS5: no card background (borderless full-size icon only).
+            // macOS: subtle rounded tile border behind each icon.
+            if (mac) {
+                card.setBackground(macIconTileBackground());
+            }
             card.setElevation(dp(2));
             try {
                 card.setOutlineSpotShadowColor(Color.parseColor("#66B3FF"));
@@ -941,29 +1002,40 @@ public class MainActivity extends Activity {
 
             ensureArt(item);
             ImageView art = new ImageView(this);
-            art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            if (item.art != null && (item.art.getIntrinsicWidth() <= 0
-                    || item.art.getIntrinsicHeight() <= 0)) {
-                // No intrinsic size: CENTER_CROP matrix collapses to a
-                // speck; FIT_CENTER renders these at view bounds instead.
+            if (mac) {
                 art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            } else {
+                art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                if (item.art != null && (item.art.getIntrinsicWidth() <= 0
+                        || item.art.getIntrinsicHeight() <= 0)) {
+                    // No intrinsic size: CENTER_CROP matrix collapses to a
+                    // speck; FIT_CENTER renders these at view bounds instead.
+                    art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                }
             }
-            art.setPadding(dp(4), dp(4), dp(4), dp(4));
+            int artPad = mac ? dp(3) : dp(4);
+            art.setPadding(artPad, artPad, artPad, artPad);
             if (item.art != null) {
                 art.setImageDrawable(item.art);
             }
             card.addView(art, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            final TextView label = makeText(10, Color.WHITE, true);
+            final TextView label = makeText(mac ? 11 : 10, Color.WHITE, true);
             label.setText(item.label);
             label.setGravity(Gravity.CENTER_HORIZONTAL);
             label.setMaxLines(1);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             FrameLayout.LayoutParams labelParams = new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            labelParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
-            labelParams.setMargins(dp(7), 0, dp(7), dp(6));
+            if (mac) {
+                // macOS tooltip: label floats above the icon.
+                labelParams.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+                labelParams.setMargins(0, -dp(24), 0, 0);
+            } else {
+                labelParams.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+                labelParams.setMargins(dp(7), 0, dp(7), dp(6));
+            }
             label.setLayoutParams(labelParams);
             label.setVisibility(labelsAlways ? View.VISIBLE : View.INVISIBLE);
             label.setBackground(labelsAlways ? labelBackground() : null);
@@ -994,6 +1066,7 @@ public class MainActivity extends Activity {
             });
             card.setOnFocusChangeListener(new View.OnFocusChangeListener() {
                 @Override public void onFocusChange(View v, boolean hasFocus) {
+                    final boolean macDock = dockStyle() == 1;
                     if (hasFocus) {
                         playTick();
                         if (animationsOn()) {
@@ -1016,10 +1089,17 @@ public class MainActivity extends Activity {
                                 continue;
                             }
                             View other = dockCards.get(i);
-                            float s = Math.abs(i - focusedIdx) == 1 ? 0.96f : 1f;
+                            int dist = Math.abs(i - focusedIdx);
+                            float s = macDock
+                                    ? (dist == 1 ? 1.3f : dist == 2 ? 1.12f : 1f)
+                                    : (dist == 1 ? 0.96f : 1f);
+                            if (macDock) {
+                                other.setPivotX(other.getWidth() / 2f);
+                                other.setPivotY(other.getHeight());
+                            }
                             other.animate().scaleX(s).scaleY(s)
                                     .translationY(0f)
-                                    .alpha(i == focusedIdx ? 1f : 0.82f)
+                                    .alpha(macDock ? 0.92f : 0.82f)
                                     .setDuration(animMs(240))
                                     .setInterpolator(new OvershootInterpolator(1.2f)).start();
                             other.setElevation(dp(2));
@@ -1032,11 +1112,18 @@ public class MainActivity extends Activity {
                         clearCardFocusTint(v);
                     }
                     v.setElevation(hasFocus ? dp(22) : dp(2));
+                    if (macDock) {
+                        // macOS magnification grows upward from the dock
+                        // baseline (pivot at the card's bottom edge).
+                        v.setPivotX(v.getWidth() / 2f);
+                        v.setPivotY(v.getHeight());
+                    }
                     v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                    v.animate().scaleX(hasFocus ? 1.15f : 1f)
-                            .scaleY(hasFocus ? 1.15f : 1f)
-                            .translationY(hasFocus ? -dp(7) : 0f)
-                            .alpha(hasFocus ? 1f : 0.82f)
+                    float focusedScale = macDock ? 1.5f : 1.15f;
+                    v.animate().scaleX(hasFocus ? focusedScale : 1f)
+                            .scaleY(hasFocus ? focusedScale : 1f)
+                            .translationY(hasFocus && !macDock ? -dp(7) : 0f)
+                            .alpha(hasFocus ? 1f : (macDock ? 0.92f : 0.82f))
                             .setDuration(animMs(240))
                             .setInterpolator(new OvershootInterpolator(1.4f))
                             .setListener(new AnimatorListenerAdapter() {
@@ -1051,6 +1138,12 @@ public class MainActivity extends Activity {
                     label.setVisibility((mode == 0 || (mode == 1 && hasFocus))
                             ? View.VISIBLE : View.INVISIBLE);
                     label.setBackground(label.getVisibility() == View.VISIBLE ? labelBackground() : null);
+                    if (macDock) {
+                        // Tooltip stays constant-size under magnification.
+                        float labelScale = hasFocus ? (1f / 1.5f) : 1f;
+                        label.animate().scaleX(labelScale).scaleY(labelScale)
+                                .setDuration(animMs(240)).start();
+                    }
                     if (hasFocus) {
                         // Smooth horizontal travel to the focused card (was a cut).
                         // Card sits in row 1/2 inside dockRow: sum the lefts up
@@ -1062,7 +1155,19 @@ public class MainActivity extends Activity {
                             ViewParent parent = cursor.getParent();
                             cursor = parent instanceof View ? (View) parent : null;
                         }
-                        dockScroll.smoothScrollTo(Math.max(0, absLeft - dp(48)), 0);
+                        if (macDock) {
+                            // macOS bars are centered and only scroll when
+                            // they overflow the viewport (row 2 with many
+                            // apps); row 1 unexpanded always fits: stay 0.
+                            int maxScroll = Math.max(0, dockRow.getWidth()
+                                    - dockScroll.getWidth());
+                            int target = Math.min(
+                                    Math.max(0, absLeft - dp(96)), maxScroll);
+                            dockScroll.smoothScrollTo(target, 0);
+                        } else {
+                            dockScroll.smoothScrollTo(
+                                    Math.max(0, absLeft - dp(48)), 0);
+                        }
                     }
                 }
             });
@@ -1333,7 +1438,7 @@ public class MainActivity extends Activity {
             return;
         }
         final int fromH = wrapLp.height;
-        final int toH = dp(open ? 192 : 128);
+        final int toH = dp(open ? dockExpandedDp() : dockCollapsedDp());
         if (!animationsOn()) {
             wrapLp.height = toH;
             hudDockWrap.setLayoutParams(wrapLp);
@@ -2450,6 +2555,9 @@ public class MainActivity extends Activity {
         gradientRowValue = makeSettingRow(col, "Wallpaper gradient", new View.OnClickListener() {
             @Override public void onClick(View v) { cycleGradient(); }
         });
+        dockStyleRowValue = makeSettingRow(col, "Dock style", new View.OnClickListener() {
+            @Override public void onClick(View v) { cycleDockStyle(); }
+        });
         soundsRowValue = makeSettingRow(col, "UI sounds", new View.OnClickListener() {
             @Override public void onClick(View v) { toggleSounds(); }
         });
@@ -2562,6 +2670,7 @@ public class MainActivity extends Activity {
         photoAutoRowValue.setText(prefs.getBoolean(KEY_PHOTO_AUTO, true) ? "On" : "Off");
         int g = prefs.getInt(KEY_GRADIENT, 0);
         gradientRowValue.setText(GRADIENT_STYLES[Math.max(0, Math.min(g, GRADIENT_STYLES.length - 1))]);
+        dockStyleRowValue.setText(dockStyle() == 1 ? "macOS" : "PS5");
     }
 
     private String photoSecsLabel(int secs) {
@@ -2643,6 +2752,16 @@ public class MainActivity extends Activity {
         } else {
             handler.removeCallbacks(photoRunnable);
         }
+    }
+
+    /** Switches the dock design between the PS5 strip and the macOS glass
+     *  dock; rebuilds the dock in the new style immediately. */
+    private void cycleDockStyle() {
+        int next = dockStyle() == 1 ? 0 : 1;
+        prefs.edit().putInt(KEY_DOCK_STYLE, next).apply();
+        refreshSettingValues();
+        buildDock();
+        focusFirstDockCard();
     }
 
     private void cycleGradient() {
@@ -2785,7 +2904,9 @@ public class MainActivity extends Activity {
 
         FrameLayout.LayoutParams lp =
                 (FrameLayout.LayoutParams) contextCol.getLayoutParams();
-        lp.bottomMargin = dp(dockSecondRowOpen ? 186 : 122);
+        lp.bottomMargin = dp(dockStyle() == 1
+                ? (dockSecondRowOpen ? 186 : 106)
+                : (dockSecondRowOpen ? 186 : 122));
         contextCol.setLayoutParams(lp);
         contextPanel.setVisibility(View.VISIBLE);
         contextPanel.setScaleX(0.96f);

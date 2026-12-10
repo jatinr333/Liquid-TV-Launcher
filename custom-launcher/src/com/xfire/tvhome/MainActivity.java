@@ -142,6 +142,20 @@ public class MainActivity extends Activity {
     private boolean showingB;
     private int photoPos = -1;
     private boolean photoShown;
+    /** Overscanned container the two photo views live in; D-pad LEFT/RIGHT
+     *  shifts this layer for parallax depth (Ken Burns animates the inner
+     *  ImageViews, so the two never fight over the same property). */
+    private FrameLayout photoLayer;
+    /** Soft accent light-leak wash rising from the dock edge over the
+     *  current photo, tinted to the photo's palette (see PhotoGlowView). */
+    private PhotoGlowView photoGlowView;
+    /** While the startup splash covers the screen, dock cards are built
+     *  hidden and their staggered entrance wave is replayed by
+     *  runStartupCascade() so the animation is actually seen. */
+    private boolean splashBlocking = true;
+    private boolean dockEntrancePending;
+    private float photoParallaxPx;
+    private ValueAnimator photoParallaxAnim;
 
     private TextView greetingTv;
     private TextView clockTv;
@@ -270,13 +284,31 @@ public class MainActivity extends Activity {
         }
         // Added above the photo views below, so motes overlay photos (backdrop auto-hides).
 
+        // Parallax layer, overscanned 28dp per side so D-pad shifts never
+        // expose the screen edge (photos clip to the layer, not the root).
+        photoLayer = new FrameLayout(this);
+        FrameLayout.LayoutParams layerLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        int over = dp(28);
+        layerLp.setMargins(-over, -over, -over, -over);
+        photoLayer.setLayoutParams(layerLp);
         photoA = makePhotoView();
         photoB = makePhotoView();
-        root.addView(photoA);
-        root.addView(photoB);
+        photoLayer.addView(photoA);
+        photoLayer.addView(photoB);
         photoA.setAlpha(0f);
         photoB.setAlpha(0f);
+        root.addView(photoLayer);
         root.addView(aurora);
+        // Accent light-leak over photos: a soft radial wash rising from the
+        // dock edge, tinted to the current family photo (applyPhotoBitmap).
+        // Above the photo/aurora, below the scrims and HUD.
+        photoGlowView = new PhotoGlowView();
+        photoGlowView.setAlpha(0f);
+        FrameLayout.LayoutParams glowLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(440));
+        glowLp.gravity = Gravity.BOTTOM;
+        root.addView(photoGlowView, glowLp);
 
         dimView = new View(this);
         dimView.setBackgroundColor(Color.BLACK);
@@ -951,6 +983,24 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    /** One dock card's entrance: fade + rise with a per-index stagger. */
+    private void playDockCardEntrance(final View card, int idx, long baseDelay) {
+        card.animate().cancel();
+        card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        card.animate().alpha(1f).translationY(0f)
+                .setStartDelay(animationsOn() ? baseDelay + idx * 35L : 0)
+                .setDuration(animMs(260))
+                .setInterpolator(new DecelerateInterpolator())
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(Animator animation) {
+                        card.setLayerType(View.LAYER_TYPE_NONE, null);
+                    }
+                    @Override public void onAnimationCancel(Animator animation) {
+                        card.setLayerType(View.LAYER_TYPE_NONE, null);
+                    }
+                }).start();
+    }
+
     private void buildDock() {
         dockRow.removeAllViews();
         dockCards.clear();
@@ -1267,22 +1317,17 @@ public class MainActivity extends Activity {
             dockRows.get(idx / DOCK_FIRST_ROW_COUNT).addView(card);
             dockCards.add(card);
 
-            // Staggered launch wave: cards cascade up into place.
+            // Staggered launch wave: cards cascade up into place. While the
+            // startup splash covers the screen the wave is deferred (cards
+            // stay hidden) and replayed by runStartupCascade(), so the
+            // entrance is actually seen instead of playing behind the splash.
             card.setAlpha(0f);
             card.setTranslationY(dp(16));
-            card.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-            card.animate().alpha(1f).translationY(0f)
-                    .setStartDelay(animationsOn() ? idx * 35L : 0)
-                    .setDuration(animMs(260))
-                    .setInterpolator(new DecelerateInterpolator())
-                    .setListener(new AnimatorListenerAdapter() {
-                        @Override public void onAnimationEnd(Animator animation) {
-                            card.setLayerType(View.LAYER_TYPE_NONE, null);
-                        }
-                        @Override public void onAnimationCancel(Animator animation) {
-                            card.setLayerType(View.LAYER_TYPE_NONE, null);
-                        }
-                    }).start();
+            if (splashBlocking) {
+                dockEntrancePending = true;
+            } else {
+                playDockCardEntrance(card, idx, 0L);
+            }
         }
     }
 
@@ -3197,6 +3242,19 @@ public class MainActivity extends Activity {
                             photoLoading = false;
                             photoA.setAlpha(0f);
                             photoB.setAlpha(0f);
+                            if (kenBurnsAnimator != null) {
+                                kenBurnsAnimator.cancel();
+                                kenBurnsAnimator = null;
+                            }
+                            if (photoGlowView != null) {
+                                photoGlowView.animate().alpha(0f)
+                                        .setDuration(600).start();
+                            }
+                            if (photoParallaxAnim != null) {
+                                photoParallaxAnim.cancel();
+                            }
+                            photoParallaxPx = 0f;
+                            photoLayer.setTranslationX(0f);
                             if (aurora != null) {
                                 aurora.setBackdropVisible(true);
                             }
@@ -3252,6 +3310,14 @@ public class MainActivity extends Activity {
             int lg = (Color.green(accent) + 255) / 2;
             int lb = (Color.blue(accent) + 255) / 2;
             aurora.setMoteTint(Color.rgb(lr, lg, lb));
+        }
+        // Photo-driven ambience: the light-leak wash takes the photo's
+        // accent so photo, motes and dock scrim share one palette.
+        if (photoGlowView != null) {
+            photoGlowView.setGlowColor(accent);
+            photoGlowView.animate().cancel();
+            photoGlowView.animate().alpha(1f)
+                    .setDuration(animationsOn() ? 1400 : 0).start();
         }
         if (photoCaptionTv != null) {
             if (caption != null && !caption.isEmpty()) {
@@ -3579,8 +3645,9 @@ public class MainActivity extends Activity {
      * fadeHud(1f) has run, so its container fades do not clash): the splash
      * wordmark fades in over black, the splash lifts away, then the aurora
      * backdrop fades in, the greeting/clock/date drop in staggered, the
-     * top-right icon pills cascade in, and the hint rises last. Dock cards
-     * already cascade in buildDock(). Returning via Home does not replay it.
+     * top-right icon pills cascade in, and the hint rises last. The dock
+     * cards' cascade is deferred while the splash covers the screen and is
+     * replayed by runStartupCascade(). Returning via Home does not replay it.
      */
     private void playStartupAnimation() {
         if (!animationsOn()) {
@@ -3598,6 +3665,15 @@ public class MainActivity extends Activity {
                 for (int i = 0; i < ((ViewGroup) hudButtons).getChildCount(); i++) {
                     resetStartup(((ViewGroup) hudButtons).getChildAt(i));
                 }
+            }
+            // Animations off: no deferred dock wave — reveal cards at once.
+            splashBlocking = false;
+            dockEntrancePending = false;
+            for (int i = 0; i < dockCards.size(); i++) {
+                View c = dockCards.get(i);
+                c.animate().cancel();
+                c.setAlpha(1f);
+                c.setTranslationY(0f);
             }
             return;
         }
@@ -3632,6 +3708,7 @@ public class MainActivity extends Activity {
             return;
         }
         startupCascadeStarted = true;
+        splashBlocking = false;
         aurora.animate().alpha(1f).setDuration(800)
                 .setInterpolator(new DecelerateInterpolator()).start();
         startupFade(greetingTv, 60);
@@ -3647,6 +3724,13 @@ public class MainActivity extends Activity {
             }
         }
         startupFade(hudHint, 500);
+        if (dockEntrancePending) {
+            // The dock wave waited for the splash to lift (see buildDock).
+            dockEntrancePending = false;
+            for (int i = 0; i < dockCards.size(); i++) {
+                playDockCardEntrance(dockCards.get(i), i, 300L);
+            }
+        }
     }
 
     private void prepareStartup(View v, float fromX, float fromY) {
@@ -3822,6 +3906,18 @@ public class MainActivity extends Activity {
                 return true;
             }
             resetIdleTimer();
+            if (event.getRepeatCount() == 0
+                    && (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT
+                    || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+                // Parallax: aurora layers + the photo layer drift opposite
+                // the D-pad direction. dispatchKeyEvent sees every key
+                // first — consumed D-pad events never reach onKeyDown.
+                int dir = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
+                if (aurora != null) {
+                    aurora.onNavigate(dir);
+                }
+                shiftPhotoParallax(dir);
+            }
         }
         return super.dispatchKeyEvent(event);
     }
@@ -3833,10 +3929,8 @@ public class MainActivity extends Activity {
             return true;
         }
         resetIdleTimer();
-        if (aurora != null && (keyCode == KeyEvent.KEYCODE_DPAD_LEFT
-                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
-            aurora.onNavigate(keyCode == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1);
-        }
+        // (D-pad parallax lives in dispatchKeyEvent — consumed D-pad events
+        //  never reach onKeyDown.)
         if (keyCode == KeyEvent.KEYCODE_BACK
                 && (drawerPanel.getVisibility() == View.VISIBLE
                 || settingsPanel.getVisibility() == View.VISIBLE
@@ -3877,6 +3971,74 @@ public class MainActivity extends Activity {
             }
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    /** D-pad parallax: the photo layer drifts opposite the key direction
+     *  (the aurora handles its own layers via onNavigate). Key repeats are
+     *  filtered by the caller; the target clamps at ±22dp. */
+    private void shiftPhotoParallax(int dir) {
+        if (!animationsOn() || photoLayer == null) {
+            return;
+        }
+        float max = dp(22);
+        photoParallaxPx = Math.max(-max,
+                Math.min(max, photoParallaxPx - dir * dp(9)));
+        if (photoParallaxAnim != null) {
+            photoParallaxAnim.cancel();
+        }
+        final float from = photoLayer.getTranslationX();
+        final float to = photoParallaxPx;
+        photoParallaxAnim = ValueAnimator.ofFloat(from, to);
+        photoParallaxAnim.setDuration(280);
+        photoParallaxAnim.setInterpolator(new DecelerateInterpolator());
+        photoParallaxAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator animation) {
+                photoLayer.setTranslationX((Float) animation.getAnimatedValue());
+            }
+        });
+        photoParallaxAnim.start();
+    }
+
+    /** Accent light-leak: a soft radial wash rising from the dock edge over
+     *  the family photo, tinted to the photo's palette so the wallpaper
+     *  "bleeds" into the dock. The shader rebuilds only when the accent
+     *  changes; photo transitions animate the view's alpha. */
+    private final class PhotoGlowView extends View {
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private RadialGradient glowShader;
+        private int glowColor = 0xFF66B3FF;
+
+        PhotoGlowView() {
+            super(MainActivity.this);
+        }
+
+        void setGlowColor(int color) {
+            glowColor = color & 0x00FFFFFF;
+            glowShader = null;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) {
+                return;
+            }
+            if (glowShader == null) {
+                int r = (glowColor >> 16) & 0xFF;
+                int g = (glowColor >> 8) & 0xFF;
+                int b = glowColor & 0xFF;
+                glowShader = new RadialGradient(
+                        w / 2f, h * 1.5f, w * 0.9f,
+                        new int[]{Color.argb(96, r, g, b),
+                                Color.argb(40, r, g, b), Color.TRANSPARENT},
+                        new float[]{0f, 0.55f, 1f},
+                        Shader.TileMode.CLAMP);
+            }
+            glowPaint.setShader(glowShader);
+            canvas.drawRect(0f, 0f, w, h, glowPaint);
+        }
     }
 
     /** Tinted focus rim drawn on top of the dock icon: a rounded-rect

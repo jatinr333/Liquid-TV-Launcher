@@ -4043,8 +4043,8 @@ public class MainActivity extends Activity {
      *  clock chrome out so only the clock numerals and AuroraView particles
      *  remain. Any key wakes it (resetIdleTimer). */
     private void fadeAmbient(boolean hide) {
-        View[] views = {hudDockWrap, hudButtons, pillsCapsule, greetingTv, dateTv,
-                statusRow, hudHint, photoCaptionTv, dockChevronIv};
+        View[] views = {hudDockWrap, hudButtons, pillsCapsule, greetingTv,
+                hudHint, photoCaptionTv, dockChevronIv};
         for (View v : views) {
             if (v != null) {
                 float target = hide ? 0f : 1f;

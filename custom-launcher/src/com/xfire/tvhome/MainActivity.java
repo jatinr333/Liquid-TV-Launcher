@@ -155,6 +155,7 @@ public class MainActivity extends Activity {
     // Frosted glass: one shared blurred backdrop, applied to every glass bar.
     private Bitmap blurBackdrop;
     private GlassDrawable dockGlassBg;
+    private View dockGlassBar;
     private GlassDrawable clockGlassBg;
     private GlassDrawable pillsGlassBg;
     private View clockCapsule;
@@ -496,6 +497,7 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         dockGlassLp.setMargins(dp(18), dp(6), dp(18), dp(10));
         dockWrap.addView(dockGlassBar, dockGlassLp);
+        this.dockGlassBar = dockGlassBar;
 
         hudHint = makeText(11, Color.parseColor("#8FA9C9"), false);
         hudHint.setText("Hold OK to pin  ·  MENU for Settings");
@@ -1080,6 +1082,11 @@ public class MainActivity extends Activity {
         dockTotalRows = Math.max(1, (totalCards + DOCK_FIRST_ROW_COUNT - 1)
                 / DOCK_FIRST_ROW_COUNT);
         final boolean mac = dockStyle() == 1;
+        // macOS mode gives every row its own frosted bar, so the shelf that
+        // spans the whole dock area would double the glass — hide it there.
+        if (dockGlassBar != null) {
+            dockGlassBar.setVisibility(mac ? View.GONE : View.VISIBLE);
+        }
         if (mac) {
             // macOS dock: one centered glass bar per row (fill the viewport
             // width so the bars center; scroll when a bar overflows).

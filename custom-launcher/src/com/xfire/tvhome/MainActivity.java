@@ -13,6 +13,7 @@ import android.graphics.Canvas;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
@@ -41,9 +42,14 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
 import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
@@ -55,6 +61,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.BaseAdapter;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.HorizontalScrollView;
@@ -64,6 +71,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -78,7 +88,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Xfire — a PS5-inspired home screen for Fire TV Edition sets:
+ * Liquid TV Launcher — a PS5-inspired home screen for Fire TV Edition sets:
  * animated aurora background, family-photo slideshow, a bottom dock of
  * large focus-glow app cards, an all-apps drawer and a small settings page.
  *
@@ -90,6 +100,8 @@ import java.util.Set;
 public class MainActivity extends Activity {
 
     private static final String PREFS = "xfire";
+    /** Panel hint sent by HomeKeyService's button mapper to open a panel. */
+    public static final String EXTRA_PANEL = "panel";
     private static final String KEY_PINNED = "pinned_order";
     private static final String KEY_HIDDEN = "hidden_apps";
     private static final String KEY_PHOTO_SECS = "photo_secs";
@@ -104,6 +116,7 @@ public class MainActivity extends Activity {
     private static final String KEY_WALLPAPER_SOURCE = "wallpaper_source"; // 0 family, 1 online, 2 mixed
     private static final String KEY_WALLPAPER_THEME = "wallpaper_theme";
     private static final String[] WALLPAPER_SOURCES = {"Family photos", "Online", "Mixed"};
+    private static final String KEY_SPOTIFY_PLAYER = "spotify_player";
 
     private static final int[] PHOTO_SECS = {0, 30, 60, 300, 3600};
     private static final String[] PHOTO_SECS_LABELS = {"Off", "30 sec", "1 min", "5 min", "1 hour"};
@@ -214,6 +227,37 @@ public class MainActivity extends Activity {
     private LinearLayout contextCol;
     private AppItem contextItem;
 
+    // Remote button mapper panel (1x / 2x / 3x actions per remote button).
+    private FrameLayout buttonPanel;
+    private LinearLayout buttonCol;
+    private int buttonView; // 0 buttons, 1 button detail, 2 action picker, 3 app picker
+    private int buttonKey;
+    private int buttonTap;
+    private String pendingPanel;
+
+    // Home-screen music player (Spotify controls + in-app preview search).
+    private FrameLayout musicCard;
+    private GlassDrawable musicGlassBg;
+    private ImageView musicArtIv;
+    private TextView musicTitleTv;
+    private TextView musicArtistTv;
+    private TextView musicHintTv;
+    private FrameLayout musicPanel;
+    private LinearLayout musicResultsCol;
+    private EditText musicSearchEdit;
+    private TextView musicStatusTv;
+    private final List<MusicSearch.Track> musicResults = new ArrayList<>();
+    private final List<MusicSearch.Track> musicQueue = new ArrayList<>();
+    private int musicIndex = -1;
+    private MusicSearch.Track musicCurrent;
+    private MediaPlayer musicPlayer;
+    private boolean musicPreparing;
+    private int musicSearchGen;
+    private final Map<String, Bitmap> artCache = new HashMap<>();
+    private Bitmap musicArtShown;
+    private String musicArtUrlShown;
+    private TextView spotifyRowValue;
+
     private TextView photoRowValue;
     private TextView labelsRowValue;
     private TextView particlesRowValue;
@@ -239,7 +283,7 @@ public class MainActivity extends Activity {
 
     private FrameLayout rootLayout;
     private boolean launchInProgress;
-    // Startup splash (cold launch only): black backdrop + XFIRE wordmark.
+    // Startup splash (cold launch only): black backdrop + LIQUID TV wordmark.
     private FrameLayout splashView;
     private TextView splashWord;
     private AnimatorSet breathingAnimator;
@@ -292,6 +336,8 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         // Re-arm the Home redirect if Fire OS cleared it (update/reboot).
         A11yEnabler.ensureEnabled(this);
+        // Let Spotify's media notification feed the home-screen player.
+        NowPlayingService.ensureEnabled(this);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
         FrameLayout root = new FrameLayout(this);
@@ -550,10 +596,17 @@ public class MainActivity extends Activity {
 
         // No overlay focus pill: each card's own selector + scale shows focus.
 
+        buildMusicWidget(root);
         root.addView(buildDrawerPanel());
         root.addView(buildFireTvPanel());
         root.addView(buildSettingsPanel());
         root.addView(buildContextPanel());
+        root.addView(buildButtonPanel());
+        root.addView(buildMusicPanel());
+        if (getIntent() != null) {
+            pendingPanel = getIntent().getStringExtra(EXTRA_PANEL);
+            getIntent().removeExtra(EXTRA_PANEL);
+        }
 
         // Startup splash: solid black backdrop + wordmark, on top of
         // everything. playStartupAnimation() fades the wordmark in, then the
@@ -561,10 +614,10 @@ public class MainActivity extends Activity {
         splashView = new FrameLayout(this);
         splashView.setBackgroundColor(Color.BLACK);
         splashWord = new TextView(this);
-        splashWord.setText("XFIRE");
+        splashWord.setText("LIQUID TV");
         splashWord.setTextColor(Color.WHITE);
-        splashWord.setTextSize(54);
-        splashWord.setLetterSpacing(0.42f);
+        splashWord.setTextSize(44);
+        splashWord.setLetterSpacing(0.24f);
         splashWord.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         splashWord.setGravity(Gravity.CENTER);
         splashWord.setShadowLayer(dp(26), 0, 0, 0x663399FF);
@@ -2771,7 +2824,7 @@ public class MainActivity extends Activity {
         settingsPanel.addView(settingsScroll, colParams);
 
         TextView title = makeText(22, Color.WHITE, true);
-        title.setText("Xfire Settings");
+        title.setText("Liquid TV Settings");
         col.addView(title);
 
         photoRowValue = makeSettingRow(col, "Family photos slideshow", new View.OnClickListener() {
@@ -2805,6 +2858,14 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { toggleClockFormat(); }
         });
 
+        spotifyRowValue = makeSettingRow(col, "Spotify player", new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleSpotifyPlayer(); }
+        });
+        addSettingAction(col, "Remote button mapper", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openButtonMapper();
+            }
+        });
         addSettingAction(col, "Open Fire TV Settings", new View.OnClickListener() {
             @Override public void onClick(View v) {
                 hidePanels();
@@ -2917,6 +2978,9 @@ public class MainActivity extends Activity {
                 : WALLPAPER_SOURCES[src] + " · " + WallpaperSource.THEMES[wallpaperTheme()]);
         wallpaperThemeRowValue.setText(WallpaperSource.THEMES[wallpaperTheme()]);
         wallpaperThemeRowValue.setAlpha(src == 0 ? 0.45f : 1f);
+        if (spotifyRowValue != null) {
+            spotifyRowValue.setText(prefs.getBoolean(KEY_SPOTIFY_PLAYER, true) ? "On" : "Off");
+        }
     }
 
     private String photoSecsLabel(int secs) {
@@ -3104,6 +3168,12 @@ public class MainActivity extends Activity {
         if (contextPanel != null) {
             contextPanel.setVisibility(View.GONE);
         }
+        if (buttonPanel != null) {
+            buttonPanel.setVisibility(View.GONE);
+        }
+        if (musicPanel != null) {
+            musicPanel.setVisibility(View.GONE);
+        }
         if (dimView != null) {
             dimView.animate().alpha(0f).setDuration(animMs(200)).start();
         }
@@ -3227,6 +3297,1014 @@ public class MainActivity extends Activity {
         });
     }
 
+    // --------------------------------------------------- home music player
+
+    private void buildMusicWidget(FrameLayout root) {
+        musicCard = new FrameLayout(this);
+        musicGlassBg = new GlassDrawable(dp(24), 0x38FFFFFF, 0xA6050812);
+        musicCard.setBackground(musicGlassBg);
+        musicCard.setFocusable(true);
+        musicCard.setClipChildren(false);
+        musicCard.setPadding(dp(14), dp(12), dp(18), dp(12));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                dp(380), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
+        lp.setMargins(dp(44), dp(178), 0, 0);
+        root.addView(musicCard, lp);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        musicCard.addView(row, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        musicArtIv = new ImageView(this);
+        musicArtIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        GradientDrawable artBg = new GradientDrawable();
+        artBg.setColor(0x22FFFFFF);
+        artBg.setCornerRadius(dp(16));
+        musicArtIv.setBackground(artBg);
+        row.addView(musicArtIv, new LinearLayout.LayoutParams(dp(62), dp(62)));
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        colLp.leftMargin = dp(12);
+        row.addView(col, colLp);
+
+        TextView tag = makeText(9, Color.parseColor("#8FD3FF"), true);
+        tag.setText("SPOTIFY");
+        tag.setLetterSpacing(0.18f);
+        col.addView(tag);
+
+        musicTitleTv = makeText(15, Color.WHITE, true);
+        musicTitleTv.setMaxLines(1);
+        musicTitleTv.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(musicTitleTv);
+
+        musicArtistTv = makeText(12, Color.parseColor("#C9DBF2"), false);
+        musicArtistTv.setMaxLines(1);
+        musicArtistTv.setEllipsize(TextUtils.TruncateAt.END);
+        col.addView(musicArtistTv);
+
+        musicHintTv = makeText(10, Color.parseColor("#8FA9C9"), false);
+        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hintLp.topMargin = dp(2);
+        col.addView(musicHintTv, hintLp);
+
+        musicCard.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                playSelect();
+                musicCardAction();
+            }
+        });
+        musicCard.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                playTick();
+                openMusicSearch();
+                return true;
+            }
+        });
+        musicCard.setOnKeyListener(new View.OnKeyListener() {
+            @Override public boolean onKey(View v, int keyCode, KeyEvent event) {
+                if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                        musicPrev();
+                        return true;
+                    }
+                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                        musicNext();
+                        return true;
+                    }
+                }
+                return false;
+            }
+        });
+        musicCard.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                if (hasFocus) {
+                    playTick();
+                }
+                v.animate().scaleX(hasFocus ? 1.03f : 1f)
+                        .scaleY(hasFocus ? 1.03f : 1f).setDuration(animMs(160))
+                        .setInterpolator(new DecelerateInterpolator()).start();
+            }
+        });
+        updateMusicWidget();
+    }
+
+    private View buildMusicPanel() {
+        musicPanel = new FrameLayout(this);
+        musicPanel.setBackgroundColor(Color.argb(130, 4, 8, 18));
+        musicPanel.setVisibility(View.GONE);
+        musicPanel.setFocusable(true);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(34), dp(28), dp(34), dp(26));
+        col.setBackground(panelDrawable());
+
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(col, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                dp(720), ViewGroup.LayoutParams.MATCH_PARENT);
+        lp.gravity = Gravity.CENTER;
+        lp.setMargins(dp(30), dp(36), dp(30), dp(36));
+        musicPanel.addView(scroll, lp);
+
+        TextView title = makeText(24, Color.WHITE, true);
+        title.setText("Search songs");
+        col.addView(title);
+
+        TextView sub = makeText(12, Color.parseColor("#8FA9C9"), false);
+        sub.setText("OK plays a 30 s preview right here · hold OK on a result opens it in Spotify");
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.bottomMargin = dp(14);
+        col.addView(sub, subLp);
+
+        musicSearchEdit = new EditText(this);
+        musicSearchEdit.setSingleLine(true);
+        musicSearchEdit.setHint("Song or artist");
+        musicSearchEdit.setHintTextColor(Color.argb(140, 255, 255, 255));
+        musicSearchEdit.setTextColor(Color.WHITE);
+        musicSearchEdit.setTextSize(18);
+        musicSearchEdit.setInputType(InputType.TYPE_CLASS_TEXT);
+        musicSearchEdit.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        GradientDrawable field = new GradientDrawable();
+        field.setColor(0x22FFFFFF);
+        field.setCornerRadius(dp(14));
+        field.setStroke(dp(1), 0x55FFFFFF);
+        musicSearchEdit.setBackground(field);
+        musicSearchEdit.setPadding(dp(16), dp(12), dp(16), dp(12));
+        LinearLayout.LayoutParams editLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        editLp.bottomMargin = dp(12);
+        col.addView(musicSearchEdit, editLp);
+        musicSearchEdit.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH
+                        || (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
+                        && event.getAction() == KeyEvent.ACTION_DOWN)) {
+                    handler.removeCallbacks(musicDebounce);
+                    final String q = musicSearchEdit.getText().toString().trim();
+                    if (q.length() >= 2) {
+                        searchMusic(q);
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
+        musicSearchEdit.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {
+            }
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {
+            }
+            @Override public void afterTextChanged(Editable s) {
+                handler.removeCallbacks(musicDebounce);
+                final String q = s.toString().trim();
+                if (q.length() >= 2) {
+                    handler.postDelayed(musicDebounce, 650);
+                }
+            }
+        });
+
+        musicStatusTv = makeText(13, Color.parseColor("#8FA9C9"), false);
+        musicStatusTv.setText("Type a song or artist to search.");
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.bottomMargin = dp(10);
+        col.addView(musicStatusTv, stLp);
+
+        musicResultsCol = new LinearLayout(this);
+        musicResultsCol.setOrientation(LinearLayout.VERTICAL);
+        col.addView(musicResultsCol, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView close = makeText(16, Color.WHITE, true);
+        close.setText("Close");
+        close.setPadding(dp(22), dp(13), dp(22), dp(13));
+        close.setFocusable(true);
+        close.setBackground(pillSelector());
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                playBack();
+                closeMusicPanel();
+            }
+        });
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        closeLp.topMargin = dp(6);
+        col.addView(close, closeLp);
+        return musicPanel;
+    }
+
+    private final Runnable musicDebounce = new Runnable() {
+        @Override public void run() {
+            if (musicSearchEdit == null) {
+                return;
+            }
+            String q = musicSearchEdit.getText().toString().trim();
+            if (q.length() >= 2 && !q.equals(lastMusicQuery)) {
+                searchMusic(q);
+            }
+        }
+    };
+    private String lastMusicQuery = "";
+
+    private void openMusicSearch() {
+        if (musicPanel == null) {
+            return;
+        }
+        hidePanels();
+        musicSearchGen++;
+        lastMusicQuery = "";
+        musicResults.clear();
+        if (musicResultsCol != null) {
+            musicResultsCol.removeAllViews();
+        }
+        if (musicStatusTv != null) {
+            musicStatusTv.setText("Type a song or artist to search.");
+            musicStatusTv.setVisibility(View.VISIBLE);
+        }
+        if (musicSearchEdit != null) {
+            musicSearchEdit.setText("");
+        }
+        musicPanel.setVisibility(View.VISIBLE);
+        musicPanel.setAlpha(0f);
+        musicPanel.setScaleX(0.97f);
+        musicPanel.setScaleY(0.97f);
+        musicPanel.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(animMs(200)).setInterpolator(new DecelerateInterpolator()).start();
+        if (dimView != null) {
+            dimView.animate().alpha(0.35f).setDuration(animMs(240)).start();
+        }
+        musicPanel.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (musicSearchEdit == null || musicPanel.getVisibility() != View.VISIBLE) {
+                    return;
+                }
+                musicSearchEdit.requestFocus();
+                try {
+                    android.view.inputmethod.InputMethodManager imm =
+                            (android.view.inputmethod.InputMethodManager)
+                                    getSystemService(INPUT_METHOD_SERVICE);
+                    if (imm != null) {
+                        imm.showSoftInput(musicSearchEdit, 0);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }, 260);
+    }
+
+    private void closeMusicPanel() {
+        if (musicPanel != null) {
+            musicPanel.setVisibility(View.GONE);
+        }
+        if (dimView != null) {
+            dimView.animate().alpha(0f).setDuration(animMs(200)).start();
+        }
+        if (musicCard != null && musicCard.getVisibility() == View.VISIBLE) {
+            musicCard.requestFocus();
+        } else {
+            focusFirstDockCard();
+        }
+    }
+
+    private void toggleSpotifyPlayer() {
+        boolean on = !prefs.getBoolean(KEY_SPOTIFY_PLAYER, true);
+        prefs.edit().putBoolean(KEY_SPOTIFY_PLAYER, on).apply();
+        if (!on) {
+            if (musicPanel != null && musicPanel.getVisibility() == View.VISIBLE) {
+                hidePanels();
+            }
+            stopPreview();
+        }
+        refreshSettingValues();
+        updateMusicWidget();
+    }
+
+    private void updateMusicWidget() {
+        if (musicCard == null) {
+            return;
+        }
+        boolean on = prefs.getBoolean(KEY_SPOTIFY_PLAYER, true);
+        musicCard.setVisibility(on ? View.VISIBLE : View.GONE);
+        if (!on) {
+            return;
+        }
+        if (musicCurrent != null) {
+            setMusicText(musicCurrent.title, musicCurrent.artist,
+                    musicPlayer != null && !musicPreparing
+                            ? (isPreviewPlaying() ? "Preview playing · ◀ ▶ skip" : "Preview paused · OK resume")
+                            : "Preview loading…");
+            setMusicArtUrl(musicCurrent.artUrl);
+            return;
+        }
+        String t = NowPlayingService.title;
+        String a = NowPlayingService.artist;
+        if (t != null && !t.isEmpty()
+                && System.currentTimeMillis() - NowPlayingService.updatedAt < 6L * 3600L * 1000L) {
+            setMusicText(t, a == null ? "" : a,
+                    "Spotify · ◀ ▶ skip · OK play/pause · hold OK search");
+            setMusicArtBitmap(NowPlayingService.art);
+            return;
+        }
+        setMusicText("Spotify", "No song playing",
+                "Hold OK to search songs · ◀ ▶ skip");
+        setMusicArtBitmap(null);
+    }
+
+    private boolean isPreviewPlaying() {
+        try {
+            return musicPlayer != null && musicPlayer.isPlaying();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void setMusicText(String title, String artist, String hint) {
+        if (musicTitleTv == null) {
+            return;
+        }
+        if (!title.equals(musicTitleTv.getText().toString())) {
+            musicTitleTv.setText(title);
+        }
+        if (!artist.equals(musicArtistTv.getText().toString())) {
+            musicArtistTv.setText(artist);
+        }
+        if (!hint.equals(musicHintTv.getText().toString())) {
+            musicHintTv.setText(hint);
+        }
+    }
+
+    private void setMusicArtUrl(String url) {
+        if (musicArtIv == null) {
+            return;
+        }
+        if (url == null || url.isEmpty()) {
+            setMusicArtBitmap(null);
+            return;
+        }
+        if (url.equals(musicArtUrlShown)) {
+            return;
+        }
+        musicArtUrlShown = url;
+        musicArtShown = null;
+        loadArt(url, musicArtIv, dp(62));
+    }
+
+    private void setMusicArtBitmap(Bitmap b) {
+        if (musicArtIv == null) {
+            return;
+        }
+        if (b == musicArtShown) {
+            return;
+        }
+        musicArtUrlShown = null;
+        musicArtShown = b;
+        musicArtIv.setTag(null);
+        if (b == null) {
+            musicArtIv.setImageDrawable(null);
+        } else {
+            musicArtIv.setImageBitmap(roundedArt(b, dp(62)));
+        }
+    }
+
+    private void musicCardAction() {
+        if (musicCurrent != null) {
+            togglePreviewPlay();
+        } else if (NowPlayingService.title != null
+                && System.currentTimeMillis() - NowPlayingService.updatedAt < 6L * 3600L * 1000L) {
+            sendMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+        } else {
+            openMusicSearch();
+        }
+    }
+
+    private void musicPrev() {
+        if (musicCurrent != null && musicQueue.size() > 1) {
+            playPreviewAt((musicIndex - 1 + musicQueue.size()) % musicQueue.size());
+        } else if (musicCurrent == null) {
+            sendMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS);
+        }
+    }
+
+    private void musicNext() {
+        if (musicCurrent != null && musicQueue.size() > 1) {
+            playPreviewAt((musicIndex + 1) % musicQueue.size());
+        } else if (musicCurrent == null) {
+            sendMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT);
+        }
+    }
+
+    private void sendMediaKey(int code) {
+        try {
+            android.media.AudioManager am =
+                    (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+            if (am == null) {
+                return;
+            }
+            long t = SystemClock.uptimeMillis();
+            am.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0));
+            am.dispatchMediaKeyEvent(new KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void togglePreviewPlay() {
+        if (musicPlayer == null || musicPreparing) {
+            return;
+        }
+        try {
+            if (musicPlayer.isPlaying()) {
+                musicPlayer.pause();
+            } else {
+                musicPlayer.start();
+            }
+        } catch (Exception ignored) {
+        }
+        updateMusicWidget();
+    }
+
+    private void playTrackFromResults(MusicSearch.Track tr) {
+        musicQueue.clear();
+        musicQueue.addAll(musicResults);
+        if (musicQueue.indexOf(tr) < 0) {
+            musicQueue.clear();
+            musicQueue.add(tr);
+        }
+        int idx = musicQueue.indexOf(tr);
+        if (musicPanel != null && musicPanel.getVisibility() == View.VISIBLE) {
+            closeMusicPanel();
+        }
+        playPreviewAt(idx);
+    }
+
+    private void playPreviewAt(int index) {
+        if (index < 0 || index >= musicQueue.size()) {
+            return;
+        }
+        final MusicSearch.Track tr = musicQueue.get(index);
+        stopPreview();
+        musicIndex = index;
+        musicCurrent = tr;
+        updateMusicWidget();
+        try {
+            MediaPlayer mp = new MediaPlayer();
+            mp.setAudioAttributes(new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build());
+            mp.setDataSource(tr.previewUrl);
+            mp.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
+                @Override public void onPrepared(MediaPlayer p) {
+                    if (p != musicPlayer) {
+                        return;
+                    }
+                    musicPreparing = false;
+                    try {
+                        p.start();
+                    } catch (Exception ignored) {
+                    }
+                    updateMusicWidget();
+                }
+            });
+            mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
+                @Override public void onCompletion(MediaPlayer p) {
+                    if (p != musicPlayer) {
+                        return;
+                    }
+                    if (musicQueue.size() > 1) {
+                        musicNext();
+                    } else {
+                        stopPreview();
+                    }
+                }
+            });
+            mp.setOnErrorListener(new MediaPlayer.OnErrorListener() {
+                @Override public boolean onError(MediaPlayer p, int what, int extra) {
+                    if (p == musicPlayer) {
+                        toast("Preview unavailable");
+                        stopPreview();
+                    }
+                    return true;
+                }
+            });
+            musicPlayer = mp;
+            musicPreparing = true;
+            mp.prepareAsync();
+        } catch (Exception e) {
+            toast("Could not play preview");
+            stopPreview();
+        }
+    }
+
+    private void stopPreview() {
+        MediaPlayer p = musicPlayer;
+        musicPlayer = null;
+        musicPreparing = false;
+        musicIndex = -1;
+        musicCurrent = null;
+        if (p != null) {
+            try {
+                p.stop();
+            } catch (Exception ignored) {
+            }
+            try {
+                p.release();
+            } catch (Exception ignored) {
+            }
+        }
+        updateMusicWidget();
+    }
+
+    private void openInSpotify(MusicSearch.Track tr) {
+        Uri uri = Uri.parse("spotify:search:" + Uri.encode(tr.spotifyQuery()));
+        PackageManager pm = getPackageManager();
+        String[] pkgs = {"com.spotify.tv.android", "com.spotify.music"};
+        for (String pkg : pkgs) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW, uri);
+                i.setPackage(pkg);
+                if (i.resolveActivity(pm) != null) {
+                    HomeKeyService.suppressRedirect(8000);
+                    playSelect();
+                    startActivity(i);
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        toast("Spotify is not installed on this TV");
+    }
+
+    private void searchMusic(final String query) {
+        lastMusicQuery = query;
+        final int gen = ++musicSearchGen;
+        if (musicStatusTv != null) {
+            musicStatusTv.setText("Searching…");
+            musicStatusTv.setVisibility(View.VISIBLE);
+        }
+        if (musicResultsCol != null) {
+            musicResultsCol.removeAllViews();
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final List<MusicSearch.Track> got = MusicSearch.search(query);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (gen != musicSearchGen || musicPanel == null
+                                || musicPanel.getVisibility() != View.VISIBLE) {
+                            return;
+                        }
+                        musicResults.clear();
+                        musicResults.addAll(got);
+                        renderMusicResults();
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void renderMusicResults() {
+        if (musicResultsCol == null) {
+            return;
+        }
+        musicResultsCol.removeAllViews();
+        if (musicResults.isEmpty()) {
+            if (musicStatusTv != null) {
+                musicStatusTv.setText("No matches — try another spelling.");
+                musicStatusTv.setVisibility(View.VISIBLE);
+            }
+            return;
+        }
+        if (musicStatusTv != null) {
+            musicStatusTv.setVisibility(View.GONE);
+        }
+        for (int i = 0; i < musicResults.size(); i++) {
+            final MusicSearch.Track tr = musicResults.get(i);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            row.setFocusable(true);
+            row.setBackground(pillSelector());
+
+            ImageView art = new ImageView(this);
+            loadArt(tr.artUrl, art, dp(54));
+            row.addView(art, new LinearLayout.LayoutParams(dp(54), dp(54)));
+
+            LinearLayout tc = new LinearLayout(this);
+            tc.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            tcLp.leftMargin = dp(14);
+            row.addView(tc, tcLp);
+
+            TextView tt = makeText(15, Color.WHITE, true);
+            tt.setText(tr.title);
+            tt.setMaxLines(1);
+            tt.setEllipsize(TextUtils.TruncateAt.END);
+            tc.addView(tt);
+
+            TextView st = makeText(12, Color.parseColor("#8FA9C9"), false);
+            String sub = tr.artist;
+            if (tr.album != null && !tr.album.isEmpty()) {
+                sub = sub + " · " + tr.album;
+            }
+            st.setText(sub);
+            st.setMaxLines(1);
+            st.setEllipsize(TextUtils.TruncateAt.END);
+            tc.addView(st);
+
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    playSelect();
+                    playTrackFromResults(tr);
+                }
+            });
+            row.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    openInSpotify(tr);
+                    return true;
+                }
+            });
+            row.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+                @Override public void onFocusChange(View v, boolean hasFocus) {
+                    if (hasFocus) {
+                        playTick();
+                    }
+                    v.animate().scaleX(hasFocus ? 1.02f : 1f)
+                            .scaleY(hasFocus ? 1.02f : 1f).setDuration(animMs(150))
+                            .setInterpolator(new DecelerateInterpolator()).start();
+                }
+            });
+            LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rowLp.bottomMargin = dp(8);
+            musicResultsCol.addView(row, rowLp);
+        }
+    }
+
+    private void loadArt(final String url, final ImageView iv, final int sizePx) {
+        if (url == null || url.isEmpty()) {
+            return;
+        }
+        Bitmap cached;
+        synchronized (artCache) {
+            cached = artCache.get(url);
+        }
+        if (cached != null) {
+            iv.setImageBitmap(cached);
+            return;
+        }
+        iv.setTag(url);
+        iv.setImageDrawable(null);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final Bitmap b = fetchArt(url, sizePx);
+                if (b == null) {
+                    return;
+                }
+                synchronized (artCache) {
+                    if (artCache.size() > 30) {
+                        artCache.clear();
+                    }
+                    artCache.put(url, b);
+                }
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (url.equals(iv.getTag())) {
+                            iv.setImageBitmap(b);
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private static Bitmap fetchArt(String url, int sizePx) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(12000);
+            c.setRequestProperty("User-Agent", "LiquidTVLauncher/1.9");
+            if (c.getResponseCode() != 200) {
+                return null;
+            }
+            InputStream in = c.getInputStream();
+            Bitmap src = BitmapFactory.decodeStream(in);
+            in.close();
+            if (src == null) {
+                return null;
+            }
+            Bitmap out = roundedArt(src, sizePx);
+            if (out != src) {
+                src.recycle();
+            }
+            return out;
+        } catch (Throwable ignored) {
+            return null;
+        } finally {
+            if (c != null) {
+                c.disconnect();
+            }
+        }
+    }
+
+    /** Centre-crops to a square and clips rounded corners (Apple-ish tile). */
+    private static Bitmap roundedArt(Bitmap src, int size) {
+        Bitmap out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(out);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        RectF r = new RectF(0, 0, size, size);
+        Path path = new Path();
+        path.addRoundRect(r, size * 0.26f, size * 0.26f, Path.Direction.CW);
+        canvas.clipPath(path);
+        float s = Math.max(size / (float) src.getWidth(), size / (float) src.getHeight());
+        float w = src.getWidth() * s;
+        float h = src.getHeight() * s;
+        RectF dst = new RectF((size - w) / 2f, (size - h) / 2f,
+                (size + w) / 2f, (size + h) / 2f);
+        canvas.drawBitmap(src, null, dst, paint);
+        return out;
+    }
+
+    private final Runnable musicTick = new Runnable() {
+        @Override public void run() {
+            updateMusicWidget();
+            handler.postDelayed(this, 1500);
+        }
+    };
+
+    // ------------------------------------------------------- button mapper
+
+    private View buildButtonPanel() {
+        buttonPanel = new FrameLayout(this);
+        buttonPanel.setBackgroundColor(Color.argb(130, 4, 8, 18));
+        buttonPanel.setVisibility(View.GONE);
+        buttonPanel.setFocusable(true);
+
+        buttonCol = new LinearLayout(this);
+        buttonCol.setOrientation(LinearLayout.VERTICAL);
+        buttonCol.setPadding(dp(34), dp(28), dp(34), dp(26));
+        buttonCol.setBackground(panelDrawable());
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(buttonCol, new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                dp(640), ViewGroup.LayoutParams.MATCH_PARENT);
+        lp.gravity = Gravity.CENTER;
+        lp.setMargins(dp(30), dp(36), dp(30), dp(36));
+        buttonPanel.addView(scroll, lp);
+        return buttonPanel;
+    }
+
+    /** Settings → Remote button mapper: list / button detail / action picker /
+     *  app picker all render into the same scrollable glass panel. */
+    private void openButtonMapper() {
+        hidePanels();
+        buttonView = 0;
+        buttonPanel.setVisibility(View.VISIBLE);
+        if (dimView != null) {
+            dimView.animate().alpha(0.35f).setDuration(animMs(240)).start();
+        }
+        renderButtonPanel();
+    }
+
+    private void renderButtonPanel() {
+        if (buttonCol == null) {
+            return;
+        }
+        buttonCol.removeAllViews();
+        if (buttonView == 0) {
+            renderButtonList();
+        } else if (buttonView == 1) {
+            renderButtonDetail();
+        } else if (buttonView == 2) {
+            renderActionPicker();
+        } else {
+            renderAppPicker();
+        }
+        buttonPanel.post(new Runnable() {
+            @Override public void run() {
+                requestFirstChildFocus(buttonCol);
+            }
+        });
+    }
+
+    private void addMapperHeader(String title, String hint) {
+        TextView t = makeText(23, Color.WHITE, true);
+        t.setText(title);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.bottomMargin = dp(2);
+        buttonCol.addView(t, tLp);
+        if (hint != null && !hint.isEmpty()) {
+            TextView h = makeText(12, Color.parseColor("#8FA9C9"), false);
+            h.setText(hint);
+            h.setLineSpacing(dp(2), 1f);
+            LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hLp.bottomMargin = dp(14);
+            buttonCol.addView(h, hLp);
+        }
+    }
+
+    private void addMapperRow(String title, String subtitle, final Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(22), dp(11), dp(22), dp(11));
+        row.setFocusable(true);
+        row.setBackground(pillSelector());
+        TextView t = makeText(16, Color.WHITE, true);
+        t.setText(title);
+        row.addView(t);
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView s = makeText(12, Color.parseColor("#8FA9C9"), false);
+            s.setText(subtitle);
+            s.setMaxLines(1);
+            s.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sLp.topMargin = dp(2);
+            row.addView(s, sLp);
+        }
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                playSelect();
+                action.run();
+            }
+        });
+        row.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            @Override public void onFocusChange(View v, boolean hasFocus) {
+                if (hasFocus) {
+                    playTick();
+                }
+                v.animate().scaleX(hasFocus ? 1.02f : 1f)
+                        .scaleY(hasFocus ? 1.02f : 1f).setDuration(animMs(150))
+                        .setInterpolator(new DecelerateInterpolator()).start();
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(8);
+        buttonCol.addView(row, lp);
+    }
+
+    private void renderButtonList() {
+        addMapperHeader("Remote buttons",
+                "Map a remote button to single (1×), double (2×) or triple (3×) tap actions. "
+                        + "Works over any app via the accessibility service; unmapped buttons pass through.");
+        for (int i = 0; i < ButtonMapper.KEYS.length; i++) {
+            final int kc = ButtonMapper.KEYS[i];
+            addMapperRow(ButtonMapper.KEY_LABELS[i],
+                    ButtonMapper.summary(this, prefs, kc),
+                    new Runnable() {
+                        @Override public void run() {
+                            buttonKey = kc;
+                            buttonView = 1;
+                            renderButtonPanel();
+                        }
+                    });
+        }
+        addMapperRow("Close", "Back to the launcher", new Runnable() {
+            @Override public void run() {
+                buttonPanel.setVisibility(View.GONE);
+                if (dimView != null) {
+                    dimView.animate().alpha(0f).setDuration(animMs(180)).start();
+                }
+                focusFirstDockCard();
+            }
+        });
+    }
+
+    private void renderButtonDetail() {
+        addMapperRow("‹ All buttons", "Back to the button list", new Runnable() {
+            @Override public void run() {
+                buttonView = 0;
+                renderButtonPanel();
+            }
+        });
+        addMapperHeader(ButtonMapper.keyLabel(buttonKey),
+                ButtonMapper.hasMultiTap(prefs, buttonKey)
+                        ? "Multi-tap is on: single taps wait ~0.4 s so double/triple taps can be detected."
+                        : "Tap a slot to choose what this button does.");
+        final String[] tapNames = {"Single tap (1×)", "Double tap (2×)", "Triple tap (3×)"};
+        for (int t = 1; t <= 3; t++) {
+            final int tap = t;
+            String action = ButtonMapper.get(prefs, buttonKey, tap);
+            addMapperRow(tapNames[t - 1],
+                    ButtonMapper.actionLabel(this, action),
+                    new Runnable() {
+                        @Override public void run() {
+                            buttonTap = tap;
+                            buttonView = 2;
+                            renderButtonPanel();
+                        }
+                    });
+        }
+        addMapperRow("Reset this button", "Back to default mapping", new Runnable() {
+            @Override public void run() {
+                ButtonMapper.reset(prefs, buttonKey);
+                toast(ButtonMapper.keyLabel(buttonKey) + " reset");
+                renderButtonPanel();
+            }
+        });
+    }
+
+    private void renderActionPicker() {
+        addMapperRow("‹ " + ButtonMapper.keyLabel(buttonKey) + " · "
+                        + (buttonTap == 1 ? "1×" : buttonTap == 2 ? "2×" : "3×"),
+                "Back to the button's slots", new Runnable() {
+                    @Override public void run() {
+                        buttonView = 1;
+                        renderButtonPanel();
+                    }
+                });
+        addMapperHeader("Choose action", null);
+        final String current = ButtonMapper.get(prefs, buttonKey, buttonTap);
+        for (int i = 0; i < ButtonMapper.ACTIONS.length; i++) {
+            final String action = ButtonMapper.ACTIONS[i];
+            boolean selected = action.equals(current);
+            addMapperRow((selected ? "✓ " : "") + ButtonMapper.ACTION_LABELS[i],
+                    null,
+                    new Runnable() {
+                        @Override public void run() {
+                            ButtonMapper.set(prefs, buttonKey, buttonTap, action);
+                            buttonView = 1;
+                            renderButtonPanel();
+                        }
+                    });
+        }
+        boolean launchSelected = current.startsWith(ButtonMapper.ACTION_LAUNCH_PREFIX);
+        addMapperRow((launchSelected ? "✓ " : "") + "Launch app…",
+                launchSelected ? ButtonMapper.actionLabel(this, current) : "Pick an installed app",
+                new Runnable() {
+                    @Override public void run() {
+                        buttonView = 3;
+                        renderButtonPanel();
+                    }
+                });
+    }
+
+    private void renderAppPicker() {
+        addMapperRow("‹ Choose action", "Back to the action list", new Runnable() {
+            @Override public void run() {
+                buttonView = 2;
+                renderButtonPanel();
+            }
+        });
+        addMapperHeader("Launch app", null);
+        final String current = ButtonMapper.get(prefs, buttonKey, buttonTap);
+        List<ButtonMapper.AppChoice> apps = ButtonMapper.launchableApps(this);
+        if (apps.isEmpty()) {
+            TextView none = makeText(14, Color.parseColor("#8FA9C9"), false);
+            none.setText("No launchable apps found");
+            buttonCol.addView(none);
+            return;
+        }
+        for (final ButtonMapper.AppChoice app : apps) {
+            final String action = ButtonMapper.ACTION_LAUNCH_PREFIX + app.pkg;
+            addMapperRow((action.equals(current) ? "✓ " : "") + app.label, app.pkg,
+                    new Runnable() {
+                        @Override public void run() {
+                            ButtonMapper.set(prefs, buttonKey, buttonTap, action);
+                            buttonView = 1;
+                            renderButtonPanel();
+                        }
+                    });
+        }
+    }
+
+    /** D-pad/keyboard Back inside the mapper: returns true if we moved up a
+     *  view, false when already at the button list (caller closes the panel). */
+    private boolean buttonBack() {
+        if (buttonView == 0) {
+            return false;
+        }
+        if (buttonView == 3) {
+            buttonView = 2;
+        } else if (buttonView == 2) {
+            buttonView = 1;
+        } else {
+            buttonView = 0;
+        }
+        renderButtonPanel();
+        return true;
+    }
+
     /** Moves a dock app one slot left/right by rewriting the pinned-order
      *  prefix (dock order = pins first, then the remaining shelf). */
     private boolean moveDockItem(AppItem item, int dir) {
@@ -3294,8 +4372,17 @@ public class MainActivity extends Activity {
         List<File> dirs = new ArrayList<>();
         try {
             File pub = new File(Environment.getExternalStoragePublicDirectory(
-                    Environment.DIRECTORY_PICTURES), "Xfire");
+                    Environment.DIRECTORY_PICTURES), "LiquidTV");
             dirs.add(pub);
+        } catch (Exception ignored) {
+        }
+        try {
+            // Pre-rename photo folder: keep showing existing family photos.
+            File legacy = new File(Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_PICTURES), "Xfire");
+            if (!dirs.contains(legacy)) {
+                dirs.add(legacy);
+            }
         } catch (Exception ignored) {
         }
         File appSpecific = getExternalFilesDir("photos");
@@ -3521,6 +4608,9 @@ public class MainActivity extends Activity {
         }
         if (pillsGlassBg != null) {
             pillsGlassBg.setBackdrop(blur);
+        }
+        if (musicGlassBg != null) {
+            musicGlassBg.setBackdrop(blur);
         }
         for (GlassDrawable g : dockRowGlass) {
             g.setBackdrop(blur);
@@ -4029,6 +5119,8 @@ public class MainActivity extends Activity {
     private boolean anyPanelVisible() {
         return drawerPanel.getVisibility() == View.VISIBLE
                 || settingsPanel.getVisibility() == View.VISIBLE
+                || (buttonPanel != null && buttonPanel.getVisibility() == View.VISIBLE)
+                || (musicPanel != null && musicPanel.getVisibility() == View.VISIBLE)
                 || (fireTvPanel != null && fireTvPanel.getVisibility() == View.VISIBLE)
                 || (contextPanel != null && contextPanel.getVisibility() == View.VISIBLE);
     }
@@ -4037,7 +5129,7 @@ public class MainActivity extends Activity {
         // clockTv too: the launch transition fades it, and without this the
         // clock would come back invisible after returning from an app.
         View[] views = {hudDockWrap, hudButtons, clockCapsule, pillsCapsule,
-                greetingTv, clockTv, dateTv, hudHint};
+                musicCard, greetingTv, clockTv, dateTv, hudHint};
         for (View v : views) {
             if (v != null) {
                 v.animate().cancel();
@@ -4050,8 +5142,8 @@ public class MainActivity extends Activity {
      *  clock chrome out so only the clock numerals and AuroraView particles
      *  remain. Any key wakes it (resetIdleTimer). */
     private void fadeAmbient(boolean hide) {
-        View[] views = {hudDockWrap, hudButtons, pillsCapsule, greetingTv,
-                hudHint, photoCaptionTv, dockChevronIv};
+        View[] views = {hudDockWrap, hudButtons, pillsCapsule, musicCard,
+                greetingTv, hudHint, photoCaptionTv, dockChevronIv};
         for (View v : views) {
             if (v != null) {
                 float target = hide ? 0f : 1f;
@@ -4081,11 +5173,45 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        // A mapped remote button asked for a panel while we were already up.
+        if (intent != null) {
+            pendingPanel = intent.getStringExtra(EXTRA_PANEL);
+            intent.removeExtra(EXTRA_PANEL);
+        }
         // Home-key service brought us to front while already resumed: wake HUD.
         hudHidden = false;
         fadeHud(1f);
         fadeAmbient(false);
         resetIdleTimer();
+        applyPendingPanelSoon();
+    }
+
+    /** Applies a pending EXTRA_PANEL hint once the launcher has laid out. */
+    private void applyPendingPanelSoon() {
+        if (pendingPanel == null) {
+            return;
+        }
+        final String panel = pendingPanel;
+        pendingPanel = null;
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                applyPanelHint(panel);
+            }
+        }, 320);
+    }
+
+    private void applyPanelHint(String panel) {
+        if (panel == null) {
+            return;
+        }
+        if (ButtonMapper.ACTION_SETTINGS.equals(panel)) {
+            openSettings();
+        } else if (ButtonMapper.ACTION_APPS.equals(panel)) {
+            openDrawer();
+        } else if (ButtonMapper.ACTION_INPUTS.equals(panel)
+                || ButtonMapper.ACTION_FIRETV.equals(panel)) {
+            openFireTv();
+        }
     }
 
     @Override
@@ -4122,6 +5248,9 @@ public class MainActivity extends Activity {
         ensureOnlineQueue();
         scheduleSlideshow();
         resetIdleTimer();
+        applyPendingPanelSoon();
+        handler.removeCallbacks(musicTick);
+        handler.post(musicTick);
     }
 
     @Override
@@ -4129,6 +5258,9 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(clockRunnable);
         handler.removeCallbacks(photoRunnable);
         handler.removeCallbacks(idleRunnable);
+        handler.removeCallbacks(musicTick);
+        handler.removeCallbacks(musicDebounce);
+        stopPreview();
         stopBreathingLogo();
         stopStartupSound();
         super.onPause();
@@ -4189,8 +5321,14 @@ public class MainActivity extends Activity {
                 && (drawerPanel.getVisibility() == View.VISIBLE
                 || settingsPanel.getVisibility() == View.VISIBLE
                 || (contextPanel != null && contextPanel.getVisibility() == View.VISIBLE)
+                || (buttonPanel != null && buttonPanel.getVisibility() == View.VISIBLE)
+                || (musicPanel != null && musicPanel.getVisibility() == View.VISIBLE)
                 || (fireTvPanel != null && fireTvPanel.getVisibility() == View.VISIBLE))) {
             playBack();
+            if (buttonPanel != null && buttonPanel.getVisibility() == View.VISIBLE
+                    && buttonBack()) {
+                return true;
+            }
             AppItem menuItem = contextItem;
             hidePanels();
             if (menuItem != null) {
@@ -4204,6 +5342,8 @@ public class MainActivity extends Activity {
         if (keyCode == KeyEvent.KEYCODE_MENU
                 && drawerPanel.getVisibility() != View.VISIBLE
                 && settingsPanel.getVisibility() != View.VISIBLE
+                && (buttonPanel == null || buttonPanel.getVisibility() != View.VISIBLE)
+                && (musicPanel == null || musicPanel.getVisibility() != View.VISIBLE)
                 && (contextPanel == null || contextPanel.getVisibility() != View.VISIBLE)) {
             // Menu on a focused dock card opens its context menu; elsewhere
             // it keeps opening Xfire Settings as before.

@@ -35,7 +35,7 @@ public final class WallpaperSource {
             "nature landscape", "space galaxy", "city skyline", "abstract", ""};
 
     private static final String UA =
-            "XfireLauncher/1.8 (FireTV family launcher)";
+            "LiquidTVLauncher/1.9 (Fire TV family launcher)";
     private static final int MAX_CACHE_FILES = 12;
     private static final long MAX_BYTES = 14L * 1024L * 1024L;
 

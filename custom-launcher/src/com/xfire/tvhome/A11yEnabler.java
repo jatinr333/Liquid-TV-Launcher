@@ -5,7 +5,7 @@ import android.provider.Settings;
 import android.util.Log;
 
 /**
- * Keeps Xfire's accessibility service enabled.
+ * Keeps Liquid TV Launcher's accessibility service enabled.
  *
  * Fire OS 8 clears enabled_accessibility_services on reboot, on app updates
  * and when the app is force-stopped, which silently kills the Home redirect.
@@ -14,7 +14,7 @@ import android.util.Log;
  */
 final class A11yEnabler {
 
-    private static final String TAG = "XfireHome";
+    private static final String TAG = "LiquidTVHome";
     private static final String SERVICE = "com.xfire.tvhome/.HomeKeyService";
 
     private A11yEnabler() {

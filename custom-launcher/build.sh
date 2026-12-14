@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Build an Xfire-family APK with raw SDK tools (no Gradle) — Linux port of
+# Build a Liquid TV Launcher-family APK with raw SDK tools (no Gradle) — Linux port of
 # build.ps1. Works with a stock Android SDK (Linux x86_64) and with
 # Termux/aarch64 (pkg install openjdk-21 aapt2 apksigner d8), where the SDK's
 # native zipalign/aapt2 binaries cannot run.
 #
 # Usage:
-#   custom-launcher/build.sh                          # Xfire -> out/xfire.apk
+#   custom-launcher/build.sh                          # Liquid TV -> out/liquid-tv.apk
 #   custom-launcher/build.sh settings-app TV-Settings.apk
 #   (Termux: invoke as `bash custom-launcher/build.sh` — /usr/bin/env differs)
 #
@@ -24,7 +24,7 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$SCRIPT_DIR")"
 PROJ="${1:-$SCRIPT_DIR}"
 case "$PROJ" in /*) ;; *) PROJ="$(cd "$ROOT/$PROJ" && pwd)" ;; esac
-APK_NAME="${2:-xfire.apk}"
+APK_NAME="${2:-liquid-tv.apk}"
 
 # Tool root: repo tools/ first, then ANDROID_SDK_ROOT/ANDROID_HOME (CI, or a
 # system SDK install). Probed for build-tools 35.0.0 wherever it lives.

@@ -1,5 +1,5 @@
 # Generates PNG launcher icons (all densities + adaptive foreground) and a
-# 320x180 (2x) Leanback banner for Xfire. Run before custom-launcher\build.ps1.
+# 320x180 (2x) Leanback banner for Liquid TV Launcher. Run before custom-launcher\build.ps1.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
@@ -92,7 +92,7 @@ $tri = @(
 $g.FillPolygon($dark, $tri)
 $dark.Dispose()
 $titleFont = New-Object System.Drawing.Font 'Segoe UI', 88, ([System.Drawing.FontStyle]::Bold), ([System.Drawing.GraphicsUnit]::Pixel)
-$g.DrawString('Xfire', $titleFont, $white, 262, 88)
+$g.DrawString('Liquid TV', $titleFont, $white, 262, 88)
 $subFont = New-Object System.Drawing.Font 'Segoe UI', 30, ([System.Drawing.FontStyle]::Regular), ([System.Drawing.GraphicsUnit]::Pixel)
 $subBrush = New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml('#8FC1FF'))
 $g.DrawString('FAMILY PHOTO LAUNCHER', $subFont, $subBrush, 268, 208)

@@ -1,7 +1,10 @@
 package com.xfire.tvhome;
 
 import android.accessibilityservice.AccessibilityService;
+import android.content.ComponentName;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.media.AudioManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -11,7 +14,7 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 
 /**
- * Opens Xfire when the remote's Home button is pressed.
+ * Opens Liquid TV Launcher when the remote's Home button is pressed.
  *
  * Some remotes (e.g. Xiaomi Mi TV Stick aquaman) send KEYCODE_ALL_APPS (284)
  * for Home instead of KEYCODE_HOME. Android 9 routes that key only to the
@@ -30,7 +33,7 @@ import android.view.accessibility.AccessibilityNodeInfo;
  */
 public class HomeKeyService extends AccessibilityService {
 
-    private static final String TAG = "XfireHome";
+    private static final String TAG = "LiquidTVHome";
     /** Flip to true when debugging the Home redirect; off by default so the
      *  service does not log every accessibility event on a 2 GB TV. */
     private static final boolean DEBUG = false;
@@ -42,12 +45,31 @@ public class HomeKeyService extends AccessibilityService {
     // removeCallbacks + the Xfire-foreground re-arm in onAccessibilityEvent.)
     private static final long HIJACK_DEBOUNCE_MS = 700;
 
+    private static final long TAP_WINDOW_MS = 420;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private long homeDownAt;
     private boolean homeHeldLong;
     private long lastLaunchAt;
     private long lastVeneziaAtMs;
     private static volatile long suppressUntil;
+
+    // Multi-tap button mapper state (see ButtonMapper).
+    private int pendingKey = -1;
+    private int tapCount;
+
+    private final Runnable tapTimeout = new Runnable() {
+        @Override public void run() {
+            if (pendingKey == -1 || tapCount <= 0) {
+                return;
+            }
+            int kc = pendingKey;
+            int n = tapCount;
+            pendingKey = -1;
+            tapCount = 0;
+            fireMapped(kc, n);
+        }
+    };
 
     /** If Amazon Home is still front after suppression expires (e.g. an
      *  Appstore trampoline renewed it), hijack then — otherwise a stale
@@ -131,10 +153,23 @@ public class HomeKeyService extends AccessibilityService {
         return cls.toString().contains("HomeActivity");
     }
 
+    private SharedPreferences mapperPrefs() {
+        return getSharedPreferences(ButtonMapper.PREFS, MODE_PRIVATE);
+    }
+
+    private boolean homeTapPending() {
+        return pendingKey == KeyEvent.KEYCODE_HOME || pendingKey == KeyEvent.KEYCODE_ALL_APPS;
+    }
+
     @Override
     protected boolean onKeyEvent(KeyEvent event) {
         int kc = event.getKeyCode();
-        if (kc != KeyEvent.KEYCODE_ALL_APPS && kc != KeyEvent.KEYCODE_HOME) {
+        boolean homeKey = kc == KeyEvent.KEYCODE_ALL_APPS || kc == KeyEvent.KEYCODE_HOME;
+        SharedPreferences sp = mapperPrefs();
+        // Only intercept keys that are actually mapped (Home / All Apps are
+        // managed by default); everything else — including D-pad navigation —
+        // passes straight through to whatever app is in front.
+        if (!homeKey && !ButtonMapper.isManaged(sp, kc)) {
             return false;
         }
         d("key=" + kc + " action=" + event.getAction());
@@ -149,18 +184,180 @@ public class HomeKeyService extends AccessibilityService {
         }
         if (event.getAction() == KeyEvent.ACTION_UP) {
             long held = SystemClock.uptimeMillis() - homeDownAt;
-            if (homeHeldLong || held >= LONG_PRESS_MS) {
-                d("long press -> leave Amazon in front");
-                // Also suppress the window-state hijack for a few seconds,
-                // otherwise it relaunches Xfire over the escape hatch.
-                suppressRedirect(4000);
+            boolean longPress = homeHeldLong || held >= LONG_PRESS_MS;
+            if (homeKey) {
+                if (longPress) {
+                    d("long press -> leave Amazon in front");
+                    // Also suppress the window-state hijack for a few seconds,
+                    // otherwise it relaunches Xfire over the escape hatch.
+                    suppressRedirect(4000);
+                    pendingKey = -1;
+                    tapCount = 0;
+                    handler.removeCallbacks(tapTimeout);
+                    return true;
+                }
+                handleTap(sp, kc);
                 return true;
             }
-            handler.removeCallbacks(relaunch);
-            handler.postDelayed(relaunch, RELAUNCH_DELAY_MS);
+            if (longPress) {
+                // Holding a mapped non-Home button fires its 1× action once.
+                if (tapCount == 0) {
+                    fireMapped(kc, 1);
+                }
+                return true;
+            }
+            handleTap(sp, kc);
             return true;
         }
         return true;
+    }
+
+    /** Tap-count bookkeeping: fires immediately when no 2×/3× mapping exists,
+     *  otherwise waits TAP_WINDOW_MS for the sequence to complete. */
+    private void handleTap(SharedPreferences sp, int kc) {
+        if (pendingKey != -1 && pendingKey != kc) {
+            handler.removeCallbacks(tapTimeout);
+            pendingKey = -1;
+            tapCount = 0;
+        }
+        boolean multi = ButtonMapper.hasMultiTap(sp, kc);
+        if (!multi) {
+            handler.removeCallbacks(tapTimeout);
+            pendingKey = -1;
+            tapCount = 0;
+            fireMapped(kc, 1);
+            return;
+        }
+        pendingKey = kc;
+        tapCount++;
+        int max = ButtonMapper.maxTaps(sp, kc);
+        if (tapCount >= max) {
+            int n = tapCount;
+            pendingKey = -1;
+            tapCount = 0;
+            handler.removeCallbacks(tapTimeout);
+            fireMapped(kc, n);
+        } else {
+            handler.removeCallbacks(tapTimeout);
+            handler.postDelayed(tapTimeout, TAP_WINDOW_MS);
+        }
+    }
+
+    private void fireMapped(int kc, int taps) {
+        SharedPreferences sp = mapperPrefs();
+        String action = ButtonMapper.get(sp, kc, taps);
+        d("mapped " + kc + " x" + taps + " -> " + action);
+        dispatchAction(action);
+    }
+
+    /** Runs a mapped action from inside the accessibility service (works
+     *  over any app, not just Xfire). Launcher panels are opened by starting
+     *  MainActivity with an EXTRA_PANEL hint. */
+    private void dispatchAction(String action) {
+        if (action == null || ButtonMapper.ACTION_NONE.equals(action)) {
+            return;
+        }
+        if (ButtonMapper.ACTION_HOME.equals(action)) {
+            handler.removeCallbacks(relaunch);
+            handler.postDelayed(relaunch, RELAUNCH_DELAY_MS);
+            return;
+        }
+        if (ButtonMapper.ACTION_BACK.equals(action)) {
+            performGlobalAction(GLOBAL_ACTION_BACK);
+            return;
+        }
+        if (ButtonMapper.ACTION_NOTIFICATIONS.equals(action)) {
+            suppressRedirect(1300);
+            performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS);
+            return;
+        }
+        if (ButtonMapper.ACTION_RECENTS.equals(action)) {
+            suppressRedirect(1300);
+            performGlobalAction(GLOBAL_ACTION_RECENTS);
+            return;
+        }
+        if (ButtonMapper.ACTION_PLAY_PAUSE.equals(action)
+                || ButtonMapper.ACTION_NEXT.equals(action)
+                || ButtonMapper.ACTION_PREV.equals(action)) {
+            int code = ButtonMapper.ACTION_PLAY_PAUSE.equals(action)
+                    ? KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    : ButtonMapper.ACTION_NEXT.equals(action)
+                    ? KeyEvent.KEYCODE_MEDIA_NEXT
+                    : KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+            try {
+                AudioManager am = (AudioManager) getSystemService(AUDIO_SERVICE);
+                if (am != null) {
+                    long t = SystemClock.uptimeMillis();
+                    am.dispatchMediaKeyEvent(new KeyEvent(t, t,
+                            KeyEvent.ACTION_DOWN, code, 0));
+                    am.dispatchMediaKeyEvent(new KeyEvent(t, t,
+                            KeyEvent.ACTION_UP, code, 0));
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "media key failed", e);
+            }
+            return;
+        }
+        if (action.startsWith(ButtonMapper.ACTION_LAUNCH_PREFIX)) {
+            String pkg = action.substring(ButtonMapper.ACTION_LAUNCH_PREFIX.length());
+            try {
+                Intent launch = getPackageManager().getLeanbackLaunchIntentForPackage(pkg);
+                if (launch == null) {
+                    launch = getPackageManager().getLaunchIntentForPackage(pkg);
+                }
+                if (launch != null) {
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                    if ("com.amazon.venezia".contentEquals(pkg)) {
+                        suppressRedirect(120000);
+                    } else {
+                        suppressRedirect(1200);
+                    }
+                    startActivity(launch);
+                }
+            } catch (Exception e) {
+                Log.e(TAG, "launch mapped app failed", e);
+            }
+            return;
+        }
+        if (ButtonMapper.ACTION_TV_SETTINGS.equals(action)) {
+            suppressRedirect(10000);
+            String[][] components = {
+                    {"com.amazon.tv.launcher", "com.amazon.tv.launcher.ui.MainSettingsActivity"},
+                    {"com.amazon.tv.launcher", "com.amazon.tv.launcher.ui.SettingsActivity"},
+                    {"com.amazon.tv.settings.v2", "com.amazon.tv.settings.v2.MainSettingsActivity"},
+                    {"com.amazon.tv.settings", "com.amazon.tv.settings.MainSettingsActivity"},
+            };
+            for (String[] c : components) {
+                try {
+                    Intent i = new Intent();
+                    i.setComponent(new ComponentName(c[0], c[1]));
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(i);
+                    return;
+                } catch (Exception ignored) {
+                }
+            }
+            try {
+                Intent i = new Intent(android.provider.Settings.ACTION_SETTINGS);
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+            } catch (Exception e) {
+                Log.e(TAG, "settings failed", e);
+            }
+            return;
+        }
+        // Launcher panels: open Xfire with the panel hint applied onNewIntent.
+        try {
+            Intent panel = new Intent(this, MainActivity.class);
+            panel.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                    | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
+                    | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            panel.putExtra(MainActivity.EXTRA_PANEL, action);
+            startActivity(panel);
+        } catch (Exception e) {
+            Log.e(TAG, "panel action failed", e);
+        }
     }
 
     @Override
@@ -178,8 +375,12 @@ public class HomeKeyService extends AccessibilityService {
         if (isAmazonHome(pkg, cls)) {
             // Ensure a delayed hijack even if suppression currently blocks
             // the immediate one (checked again when suppression expires).
-            handler.removeCallbacks(forceCheck);
-            handler.postDelayed(forceCheck, 2600);
+            // Skip it entirely when the user remapped Home away from Xfire:
+            // the mapped action (button mapper) is in charge then.
+            if (ButtonMapper.isHomeMappedToHome(mapperPrefs())) {
+                handler.removeCallbacks(forceCheck);
+                handler.postDelayed(forceCheck, 2600);
+            }
         }
         if (SystemClock.uptimeMillis() < suppressUntil) {
             handler.removeCallbacks(relaunch);
@@ -198,9 +399,16 @@ public class HomeKeyService extends AccessibilityService {
                 // in which case this Amazon Home is the Appstore trampoline
                 // and the forceCheck scheduled above will re-evaluate once
                 // the trampoline settles (venezia front = leave it alone).
-                if (nowMs - lastVeneziaAtMs >= 2500) {
+                // While a 2×/3× Home tap sequence is pending, wait for it to
+                // resolve (it either fires Home or a mapped action).
+                if (homeTapPending()) {
+                    handler.removeCallbacks(relaunch);
+                } else if (ButtonMapper.isHomeMappedToHome(mapperPrefs())
+                        && nowMs - lastVeneziaAtMs >= 2500) {
                     handler.removeCallbacks(relaunch);
                     handler.postDelayed(relaunch, RELAUNCH_DELAY_MS);
+                } else if (!ButtonMapper.isHomeMappedToHome(mapperPrefs())) {
+                    handler.removeCallbacks(relaunch);
                 }
             } else if (AMAZON_LAUNCHER.contentEquals(pkg)
                     || "com.amazon.tv.settings".contentEquals(pkg)
@@ -236,7 +444,7 @@ public class HomeKeyService extends AccessibilityService {
                     | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
                     | Intent.FLAG_ACTIVITY_CLEAR_TOP);
             startActivity(home);
-            d("launched Xfire (" + why + ")");
+            d("launched Liquid TV (" + why + ")");
         } catch (Exception e) {
             Log.e(TAG, "launch failed", e);
         }

@@ -47,7 +47,7 @@ jobs:
           "$SDK/build-tools/35.0.0/aapt2" version
           test -f "$SDK/platforms/android-35/android.jar"
 
-      - name: Build Xfire
+      - name: Build Liquid TV Launcher
         run: ANDROID_SDK_ROOT="$HOME/android-sdk" bash custom-launcher/build.sh
 
       - name: Build TV Settings
@@ -58,7 +58,7 @@ jobs:
         with:
           name: apks
           path: |
-            custom-launcher/out/xfire.apk
+            custom-launcher/out/liquid-tv.apk
             settings-app/out/TV-Settings.apk
 
       - name: Release on tag
@@ -67,10 +67,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          SHA=$(sha256sum custom-launcher/out/xfire.apk | cut -d' ' -f1 | tr 'a-f' 'A-F')
-          SIZE=$(stat -c%s custom-launcher/out/xfire.apk)
+          SHA=$(sha256sum custom-launcher/out/liquid-tv.apk | cut -d' ' -f1 | tr 'a-f' 'A-F')
+          SIZE=$(stat -c%s custom-launcher/out/liquid-tv.apk)
           VER=${GITHUB_REF_NAME#v}
-          NOTES="Xfire ${GITHUB_REF_NAME}
+          NOTES="Liquid TV Launcher ${GITHUB_REF_NAME}
 
           Automated CI build of $(git rev-parse --short HEAD).
 
@@ -80,9 +80,9 @@ jobs:
           SHA256: $SHA"
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              custom-launcher/out/xfire.apk settings-app/out/TV-Settings.apk --clobber
+              custom-launcher/out/liquid-tv.apk settings-app/out/TV-Settings.apk --clobber
           else
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
-              custom-launcher/out/xfire.apk settings-app/out/TV-Settings.apk \
-              --title "Xfire ${GITHUB_REF_NAME}" --notes "$NOTES"
+              custom-launcher/out/liquid-tv.apk settings-app/out/TV-Settings.apk \
+              --title "Liquid TV Launcher ${GITHUB_REF_NAME}" --notes "$NOTES"
           fi

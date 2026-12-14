@@ -1,4 +1,4 @@
-# Boot the Android TV emulator, install Xfire, drive it with D-pad
+# Boot the Android TV emulator, install Liquid TV Launcher, drive it with D-pad
 # keyevents and capture screenshots into custom-launcher\screenshots\.
 param(
     [switch]$KeepRunning,
@@ -14,7 +14,7 @@ $env:ANDROID_AVD_HOME = Join-Path $sdkRoot '.avd'
 $adb = Join-Path $root 'tools\platform-tools\adb.exe'
 $emulatorExe = Join-Path $sdkRoot 'emulator\emulator.exe'
 $avdmanager = Join-Path $sdkRoot 'cmdline-tools\latest\bin\avdmanager.bat'
-$apk = Join-Path $root 'custom-launcher\out\xfire.apk'
+$apk = Join-Path $root 'custom-launcher\out\liquid-tv.apk'
 $shots = Join-Path $root 'custom-launcher\screenshots'
 $testPhotos = Join-Path $root 'custom-launcher\test-photos'
 $image = 'system-images;android-35;google_apis;x86_64'
@@ -88,10 +88,10 @@ try {
     Write-Host "install: $install"
     if ($install -notmatch 'Success') { throw 'APK install failed.' }
     Invoke-AdbEmu @('shell', 'pm', 'grant', 'com.xfire.tvhome', 'android.permission.READ_EXTERNAL_STORAGE') | Out-Null
-    Invoke-AdbEmu @('shell', 'mkdir -p /sdcard/Pictures/Xfire') | Out-Null
+    Invoke-AdbEmu @('shell', 'mkdir -p /sdcard/Pictures/LiquidTV') | Out-Null
     if (Test-Path -LiteralPath $testPhotos) {
         foreach ($photo in (Get-ChildItem -LiteralPath $testPhotos -File | Where-Object { $_.Extension -in @('.jpg', '.png') })) {
-            Invoke-AdbEmu @('push', $photo.FullName, "/sdcard/Pictures/Xfire/$($photo.Name)") | Out-Null
+            Invoke-AdbEmu @('push', $photo.FullName, "/sdcard/Pictures/LiquidTV/$($photo.Name)") | Out-Null
             Write-Host "  pushed $($photo.Name)"
         }
     }

@@ -1,4 +1,4 @@
-# Build Xfire APK with raw SDK tools (no Gradle).
+# Build Liquid TV Launcher APK with raw SDK tools (no Gradle).
 # Requires scripts\setup-toolchain.ps1 to have run once.
 $ErrorActionPreference = 'Stop'
 
@@ -11,7 +11,7 @@ $androidJar = Join-Path $sdkRoot 'platforms\android-35\android.jar'
 $build = Join-Path $proj 'build'
 $out = Join-Path $proj 'out'
 $keystore = Join-Path $root 'tools\xfire-debug.keystore'
-$apk = Join-Path $out 'xfire.apk'
+$apk = Join-Path $out 'liquid-tv.apk'
 
 foreach ($needed in @((Join-Path $jdkDir 'bin\javac.exe'), (Join-Path $bt 'aapt2.exe'), $androidJar)) {
     if (-not (Test-Path -LiteralPath $needed)) {

@@ -1,4 +1,4 @@
-# Build Xfire APK with raw SDK tools (no Gradle).
+# Build the TV-Settings companion APK with raw SDK tools (no Gradle).
 # Requires scripts\setup-toolchain.ps1 to have run once.
 $ErrorActionPreference = 'Stop'
 

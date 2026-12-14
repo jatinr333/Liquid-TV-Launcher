@@ -1,4 +1,4 @@
-# Xfire UI sounds
+# Liquid TV Launcher UI sounds
 
 The focus tick, confirm and back cues are PS5 menu recordings sourced from
 Myinstants:

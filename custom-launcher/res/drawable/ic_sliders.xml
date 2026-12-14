@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Sliders/toggles icon: used for Original (system) Settings so it stays
-     distinguishable from Xfire's own gear-icon Settings pill once the
+     distinguishable from the launcher's own gear-icon Settings pill once the
      top-right pills are icon-only. Knobs are rings (evenOdd holes). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"

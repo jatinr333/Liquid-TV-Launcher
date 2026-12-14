@@ -7,13 +7,13 @@
     <!-- Online wallpapers (Wallhaven / Picsum) for the slideshow. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Photos are read from the shared Pictures/Xfire folder (pushed over ADB).
+    <!-- Photos are read from the shared Pictures/LiquidTV folder (legacy Xfire folder still read) (pushed over ADB).
          The grant is done once by scripts/install-custom-launcher.ps1. -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.ACCESS_TV_INPUTS" />
-    <!-- Granted once over ADB. Lets Xfire re-arm its accessibility service after
+    <!-- Granted once over ADB. Lets Liquid TV Launcher re-arm its accessibility service after
          Fire OS clears it on reboot or on every APK update. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

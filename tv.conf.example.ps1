@@ -14,7 +14,7 @@ $PhotoIntervalMinutes = 10
 $LauncherPackage = 'com.homestead.launcher'
 $LauncherHomeActivity = 'com.homestead.launcher/com.homestead.launcher.HomeRedirectService'
 
-# Self-built Xfire launcher (see custom-launcher\).
+# Self-built Liquid TV Launcher (see custom-launcher\).
 $CustomLauncherPackage = 'com.xfire.tvhome'
-$CustomLauncherApk = Join-Path $PSScriptRoot 'custom-launcher\out\xfire.apk'
+$CustomLauncherApk = Join-Path $PSScriptRoot 'custom-launcher\out\liquid-tv.apk'
 $FixerPackage = 'io.github.hatim.firestickfixer'

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build a Liquid TV Launcher-family APK with raw SDK tools (no Gradle) — Linux port of
+# Build a Liquid TV Launcher family APK with raw SDK tools (no Gradle) — Linux port of
 # build.ps1. Works with a stock Android SDK (Linux x86_64) and with
 # Termux/aarch64 (pkg install openjdk-21 aapt2 apksigner d8), where the SDK's
 # native zipalign/aapt2 binaries cannot run.

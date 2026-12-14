@@ -85,7 +85,7 @@ import java.util.Set;
  * Fire OS pins Amazon's launcher as HOME, so this screen is opened by a
  * Home-button redirector (FireStick Fixer / Home on Fire) configured with
  * this package as its target. Plain framework Views only: no AndroidX,
- * no network permission, sized for 32-bit 2 GB televisions.
+ * no third-party libraries, sized for 32-bit 2 GB televisions.
  */
 public class MainActivity extends Activity {
 
@@ -101,6 +101,9 @@ public class MainActivity extends Activity {
     private static final String KEY_GRADIENT = "gradient_style";
     private static final String KEY_DOCK_STYLE = "dock_style"; // 0 PS5, 1 macOS
     private static final String KEY_PHOTO_AUTO = "photo_auto";
+    private static final String KEY_WALLPAPER_SOURCE = "wallpaper_source"; // 0 family, 1 online, 2 mixed
+    private static final String KEY_WALLPAPER_THEME = "wallpaper_theme";
+    private static final String[] WALLPAPER_SOURCES = {"Family photos", "Online", "Mixed"};
 
     private static final int[] PHOTO_SECS = {0, 30, 60, 300, 3600};
     private static final String[] PHOTO_SECS_LABELS = {"Off", "30 sec", "1 min", "5 min", "1 hour"};
@@ -141,6 +144,22 @@ public class MainActivity extends Activity {
     private ImageView photoB;
     private boolean showingB;
     private int photoPos = -1;
+
+    // Online wallpaper queue: kept 3 deep so a transition never waits on the
+    // network (fetching happens a batch at a time, off the UI thread).
+    private final List<File> onlineQueue = new ArrayList<>();
+    private final Object onlineLock = new Object();
+    private boolean onlineFetching;
+    private int wallpaperTick;
+
+    // Frosted glass: one shared blurred backdrop, applied to every glass bar.
+    private Bitmap blurBackdrop;
+    private GlassDrawable dockGlassBg;
+    private GlassDrawable clockGlassBg;
+    private GlassDrawable pillsGlassBg;
+    private View clockCapsule;
+    private View pillsCapsule;
+    private final List<GlassDrawable> dockRowGlass = new ArrayList<>();
     private boolean photoShown;
     /** Overscanned container the two photo views live in; D-pad LEFT/RIGHT
      *  shifts this layer for parallax depth (Ken Burns animates the inner
@@ -202,6 +221,8 @@ public class MainActivity extends Activity {
     private TextView gradientRowValue;
     private TextView dockStyleRowValue;
     private TextView photoAutoRowValue;
+    private TextView wallpaperSourceRowValue;
+    private TextView wallpaperThemeRowValue;
 
     private GradientDrawable dockScrimGradient;
     private View hudDockWrap;
@@ -328,7 +349,7 @@ public class MainActivity extends Activity {
         topScrimParams.gravity = Gravity.TOP;
         root.addView(topScrim, topScrimParams);
 
-        // Top bar: greeting/clock left, pill buttons right.
+        // Top bar: glass capsules left (clock) and right (quick pills).
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.TOP);
@@ -337,21 +358,21 @@ public class MainActivity extends Activity {
         // Top margin clears TV overscan (FX Pro crops the top edge, which
         // was slicing the greeting/clock ascenders) while keeping the
         // clock block and corner pills close to the top edge.
-        topParams.setMargins(dp(56), dp(32), dp(56), 0);
+        topParams.setMargins(dp(44), dp(26), dp(44), 0);
         root.addView(topBar, topParams);
 
-        // Clock block, Apple-style (iOS lock screen / macOS): sentence-case
-        // secondary greeting, big light-weight numerals with tight tracking,
-        // soft secondary-labelled date. No all-caps, no wide letter-spacing.
+        // Clock block, Apple-style (iOS lock screen / macOS): big light-weight
+        // numerals with tight tracking, soft secondary date, status icons —
+        // all sitting inside a frosted glass capsule.
         LinearLayout clockCol = new LinearLayout(this);
         clockCol.setOrientation(LinearLayout.VERTICAL);
         greetingTv = makeText(14, Color.argb(178, 255, 255, 255), false);
         greetingTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        clockTv = makeText(58, Color.WHITE, false);
+        clockTv = makeText(46, Color.WHITE, false);
         clockTv.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
-        clockTv.setLetterSpacing(-0.03f);
+        clockTv.setLetterSpacing(-0.035f);
         clockTv.setShadowLayer(dp(4), 0, dp(1), 0x33000000);
-        dateTv = makeText(15, Color.argb(178, 255, 255, 255), false);
+        dateTv = makeText(14, Color.argb(190, 255, 255, 255), false);
         dateTv.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
         // Font-padding headroom so glyph ascenders never clip at the top
         // of their bounds (seen intermittently on the FX Pro).
@@ -360,7 +381,7 @@ public class MainActivity extends Activity {
         dateTv.setIncludeFontPadding(true);
         greetingTv.setPadding(0, dp(4), 0, 0);
         greetingTv.setLetterSpacing(0.005f);
-        dateTv.setLetterSpacing(0.005f);
+        dateTv.setLetterSpacing(0.01f);
         prepareStartup(greetingTv, 0, -dp(14));
         prepareStartup(clockTv, 0, -dp(14));
         prepareStartup(dateTv, 0, -dp(14));
@@ -368,7 +389,8 @@ public class MainActivity extends Activity {
         // Greeting title removed: clock numerals sit at the top directly.
         greetingTv.setVisibility(View.GONE);
         clockCol.addView(clockTv);
-        // Tiny low-opacity status indicators under the clock (Wi-Fi /
+        clockCol.addView(dateTv);
+        // Tiny low-opacity status indicators under the date (Wi-Fi /
         // Bluetooth connected / Private DNS hostname). Refreshed in
         // updateClock(); hidden icons take no space when off.
         statusRow = new LinearLayout(this);
@@ -382,14 +404,25 @@ public class MainActivity extends Activity {
         statusRow.addView(statusDnsIv);
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        statusLp.topMargin = dp(3);
-        statusLp.leftMargin = dp(3);
+        statusLp.topMargin = dp(6);
+        statusLp.leftMargin = dp(1);
         clockCol.addView(statusRow, statusLp);
         prepareStartup(statusRow, 0, -dp(14));
-        clockCol.addView(dateTv);
+
+        LinearLayout clockCapsule = new LinearLayout(this);
+        clockCapsule.setOrientation(LinearLayout.VERTICAL);
+        clockCapsule.setGravity(Gravity.CENTER_VERTICAL);
+        clockGlassBg = new GlassDrawable(dp(26), 0x30FFFFFF, 0x70000000);
+        clockCapsule.setBackground(clockGlassBg);
+        clockCapsule.setPadding(dp(26), dp(14), dp(36), dp(15));
+        clockCapsule.addView(clockCol);
+        this.clockCapsule = clockCapsule;
+        prepareStartup(clockCapsule, 0, -dp(14));
         LinearLayout.LayoutParams clockParams = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        topBar.addView(clockCol, clockParams);
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        topBar.addView(clockCapsule, clockParams);
+        // Spacer pushes the pill capsule to the right edge.
+        topBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
         LinearLayout buttons = new LinearLayout(this);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
@@ -425,16 +458,24 @@ public class MainActivity extends Activity {
         pillFocusLabel.setGravity(Gravity.END);
         pillFocusLabel.setAlpha(0f);
         pillFocusLabel.setPadding(0, 0, dp(8), dp(5));
+        LinearLayout pillsCapsule = new LinearLayout(this);
+        pillsCapsule.setOrientation(LinearLayout.HORIZONTAL);
+        pillsCapsule.setGravity(Gravity.CENTER_VERTICAL);
+        pillsGlassBg = new GlassDrawable(dp(26), 0x30FFFFFF, 0x70000000);
+        pillsCapsule.setBackground(pillsGlassBg);
+        pillsCapsule.setPadding(dp(10), dp(8), dp(10), dp(8));
+        pillsCapsule.addView(buttons);
+        this.pillsCapsule = pillsCapsule;
+        prepareStartup(pillsCapsule, dp(20), 0);
         LinearLayout buttonsWrap = new LinearLayout(this);
         buttonsWrap.setOrientation(LinearLayout.VERTICAL);
         buttonsWrap.setGravity(Gravity.END);
         buttonsWrap.addView(pillFocusLabel);
-        buttonsWrap.addView(buttons);
+        buttonsWrap.addView(pillsCapsule);
         topBar.addView(buttonsWrap);
 
-        // Bottom dock: no bottom margin — the dock sticks to the bottom
-        // edge of the screen (the row's own 8dp bottom padding leaves just
-        // enough headroom for the focused card's scale-up).
+        // Bottom dock: floating frosted-glass shelf (blurred wallpaper, tint,
+        // sheen, hairline edge) with the cards sitting on top of it.
         FrameLayout dockWrap = new FrameLayout(this);
         FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(128));
@@ -442,11 +483,19 @@ public class MainActivity extends Activity {
         dockParams.setMargins(0, 0, 0, 0);
         dockScrimGradient = new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0xE6000000, 0x00000000});
+                new int[]{0x8C000000, 0x00000000});
         dockWrap.setBackground(dockScrimGradient);
         dockWrap.setClipChildren(false);
         hudDockWrap = dockWrap;
         root.addView(dockWrap, dockParams);
+
+        View dockGlassBar = new View(this);
+        dockGlassBg = new GlassDrawable(dp(30), 0x14FFFFFF, 0xCC05070C);
+        dockGlassBar.setBackground(dockGlassBg);
+        FrameLayout.LayoutParams dockGlassLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        dockGlassLp.setMargins(dp(18), dp(6), dp(18), dp(10));
+        dockWrap.addView(dockGlassBar, dockGlassLp);
 
         hudHint = makeText(11, Color.parseColor("#8FA9C9"), false);
         hudHint.setText("Hold OK to pin  ·  MENU for Settings");
@@ -1005,6 +1054,7 @@ public class MainActivity extends Activity {
         dockRow.removeAllViews();
         dockCards.clear();
         dockRows.clear();
+        dockRowGlass.clear();
         // Start collapsed (first row only); D-pad Down expands the next
         // row of 7 (up to DOCK_MAX_ROWS rows).
         dockSecondRowOpen = false;
@@ -1055,7 +1105,10 @@ public class MainActivity extends Activity {
             dockRow.addView(rowView, rowLp);
             dockRows.add(rowView);
             if (mac) {
-                rowView.setBackground(dockBarBackground());
+                GlassDrawable rowGlass = new GlassDrawable(dp(24), 0x2EFFFFFF, 0x66000000);
+                rowGlass.setBackdrop(blurBackdrop);
+                dockRowGlass.add(rowGlass);
+                rowView.setBackground(rowGlass);
                 // Wide side padding contains neighbour displacement at
                 // the bar ends; 38dp top padding holds the focused
                 // icon's 1.5x growth (32dp above its layout top) inside
@@ -2720,6 +2773,12 @@ public class MainActivity extends Activity {
         photoAutoRowValue = makeSettingRow(col, "Auto slideshow", new View.OnClickListener() {
             @Override public void onClick(View v) { togglePhotoAuto(); }
         });
+        wallpaperSourceRowValue = makeSettingRow(col, "Wallpapers", new View.OnClickListener() {
+            @Override public void onClick(View v) { cycleWallpaperSource(); }
+        });
+        wallpaperThemeRowValue = makeSettingRow(col, "Online theme", new View.OnClickListener() {
+            @Override public void onClick(View v) { cycleWallpaperTheme(); }
+        });
         labelsRowValue = makeSettingRow(col, "App labels", new View.OnClickListener() {
             @Override public void onClick(View v) { cycleLabels(); }
         });
@@ -2845,6 +2904,12 @@ public class MainActivity extends Activity {
         int g = prefs.getInt(KEY_GRADIENT, 0);
         gradientRowValue.setText(GRADIENT_STYLES[Math.max(0, Math.min(g, GRADIENT_STYLES.length - 1))]);
         dockStyleRowValue.setText(dockStyle() == 1 ? "macOS" : "PS5");
+        int src = wallpaperSource();
+        wallpaperSourceRowValue.setText(src == 0
+                ? "Family photos"
+                : WALLPAPER_SOURCES[src] + " · " + WallpaperSource.THEMES[wallpaperTheme()]);
+        wallpaperThemeRowValue.setText(WallpaperSource.THEMES[wallpaperTheme()]);
+        wallpaperThemeRowValue.setAlpha(src == 0 ? 0.45f : 1f);
     }
 
     private String photoSecsLabel(int secs) {
@@ -2936,6 +3001,33 @@ public class MainActivity extends Activity {
         refreshSettingValues();
         buildDock();
         focusFirstDockCard();
+    }
+
+    /** Wallpaper source: family photos -> online -> mixed. */
+    private void cycleWallpaperSource() {
+        int next = (wallpaperSource() + 1) % WALLPAPER_SOURCES.length;
+        prefs.edit().putInt(KEY_WALLPAPER_SOURCE, next).apply();
+        refreshSettingValues();
+        if (next != 0) {
+            ensureOnlineQueue();
+        }
+        showNextPhoto();
+        scheduleSlideshow();
+    }
+
+    /** Wallhaven/Picsum theme; clears the prefetch queue so it refills. */
+    private void cycleWallpaperTheme() {
+        int next = (wallpaperTheme() + 1) % WallpaperSource.THEMES.length;
+        prefs.edit().putInt(KEY_WALLPAPER_THEME, next).apply();
+        synchronized (onlineLock) {
+            onlineQueue.clear();
+            onlineFetching = false;
+        }
+        refreshSettingValues();
+        ensureOnlineQueue();
+        if (wallpaperSource() != 0) {
+            showNextPhoto();
+        }
     }
 
     private void cycleGradient() {
@@ -3227,63 +3319,212 @@ public class MainActivity extends Activity {
         return out;
     }
 
+    // ---------------------------------------------------- online wallpapers
+
+    private int wallpaperSource() {
+        int s = prefs.getInt(KEY_WALLPAPER_SOURCE, 0);
+        return Math.max(0, Math.min(s, WALLPAPER_SOURCES.length - 1));
+    }
+
+    private int wallpaperTheme() {
+        int t = prefs.getInt(KEY_WALLPAPER_THEME, 0);
+        return Math.max(0, Math.min(t, WallpaperSource.THEMES.length - 1));
+    }
+
+    /** Keep three wallpapers ready so a transition never waits on the network. */
+    private void ensureOnlineQueue() {
+        if (wallpaperSource() == 0) {
+            return;
+        }
+        synchronized (onlineLock) {
+            if (onlineFetching || onlineQueue.size() >= 3) {
+                return;
+            }
+            onlineFetching = true;
+        }
+        new Thread(new Runnable() {
+            @Override public void run() {
+                List<File> got = WallpaperSource.fetch(
+                        MainActivity.this, 3, wallpaperTheme());
+                synchronized (onlineLock) {
+                    onlineQueue.addAll(got);
+                    onlineFetching = false;
+                }
+            }
+        }).start();
+    }
+
+    /** Next queued wallpaper, fetching one batch inline if the queue is dry. */
+    private File nextOnlineFile() {
+        synchronized (onlineLock) {
+            if (!onlineQueue.isEmpty()) {
+                File f = onlineQueue.remove(0);
+                ensureOnlineQueue();
+                return f;
+            }
+        }
+        List<File> got = WallpaperSource.fetch(this, 3, wallpaperTheme());
+        if (got.isEmpty()) {
+            return null;
+        }
+        synchronized (onlineLock) {
+            onlineQueue.addAll(got.subList(1, got.size()));
+        }
+        ensureOnlineQueue();
+        return got.get(0);
+    }
+
     private void showNextPhoto() {
         if (photoLoading) {
             return;
         }
         photoLoading = true;
-        // Scan + decode off the main thread; only the crossfade runs on UI.
+        final int source = wallpaperSource();
+        // Network fetch, decode and blur all happen off the main thread; only
+        // the crossfade runs on UI.
         new Thread(new Runnable() {
             @Override public void run() {
-                final List<File> photos = scanPhotos();
-                if (photos.isEmpty()) {
+                final List<File> photos = source == 1
+                        ? Collections.<File>emptyList() : scanPhotos();
+                wallpaperTick++;
+                File file = null;
+                String caption = null;
+                boolean wantOnline = source == 1
+                        || (source == 2 && (photos.isEmpty() || (wallpaperTick % 2) == 0));
+                if (wantOnline) {
+                    file = nextOnlineFile();
+                }
+                if (file == null && !photos.isEmpty()) {
+                    photoPos = (photoPos + 1) % photos.size();
+                    file = photos.get(photoPos);
+                    caption = computeCaption(file);
+                }
+                if (file == null) {
                     handler.post(new Runnable() {
                         @Override public void run() {
                             photoLoading = false;
-                            photoA.setAlpha(0f);
-                            photoB.setAlpha(0f);
-                            if (kenBurnsAnimator != null) {
-                                kenBurnsAnimator.cancel();
-                                kenBurnsAnimator = null;
-                            }
-                            if (photoGlowView != null) {
-                                photoGlowView.animate().alpha(0f)
-                                        .setDuration(600).start();
-                            }
-                            if (photoParallaxAnim != null) {
-                                photoParallaxAnim.cancel();
-                            }
-                            photoParallaxPx = 0f;
-                            photoLayer.setTranslationX(0f);
-                            if (aurora != null) {
-                                aurora.setBackdropVisible(true);
-                            }
-                            photoShown = false;
+                            clearWallpaperNow();
                         }
                     });
                     return;
                 }
-                photoPos = (photoPos + 1) % photos.size();
-                final File file = photos.get(photoPos);
                 final Bitmap bmp = decodeSampled(file, 1920, 1080);
-                final int accent = bmp != null ? computeAccent(bmp) : Color.parseColor("#0A1A33");
-                final String caption = computeCaption(file);
+                final int accent = bmp != null ? computeAccent(bmp)
+                        : Color.parseColor("#0A1A33");
+                final String cap = caption;
+                final Bitmap blur = bmp != null ? frostBlur(bmp) : null;
                 handler.post(new Runnable() {
                     @Override public void run() {
                         photoLoading = false;
                         if (bmp != null) {
-                            applyPhotoBitmap(bmp, accent, caption);
+                            applyPhotoBitmap(bmp, accent, cap, blur);
                         }
+                        ensureOnlineQueue();
                     }
                 });
             }
         }).start();
     }
 
-    private void applyPhotoBitmap(Bitmap bmp, int accent, String caption) {
+    /** No wallpaper available: fall back to the aurora backdrop. */
+    private void clearWallpaperNow() {
+        photoA.setAlpha(0f);
+        photoB.setAlpha(0f);
+        if (kenBurnsAnimator != null) {
+            kenBurnsAnimator.cancel();
+            kenBurnsAnimator = null;
+        }
+        if (photoGlowView != null) {
+            photoGlowView.animate().alpha(0f).setDuration(600).start();
+        }
+        if (photoParallaxAnim != null) {
+            photoParallaxAnim.cancel();
+        }
+        photoParallaxPx = 0f;
+        photoLayer.setTranslationX(0f);
+        if (aurora != null) {
+            aurora.setBackdropVisible(true);
+        }
+        applyBackdrop(null);
+        photoShown = false;
+    }
+
+    /** Cheap frosted backdrop: 1/10-scale bitmap + two box-blur passes. */
+    private static Bitmap frostBlur(Bitmap src) {
+        try {
+            int w = 180;
+            int h = Math.max(1, Math.round(w * src.getHeight() / (float) src.getWidth()));
+            Bitmap small = Bitmap.createScaledBitmap(src, w, h, true);
+            int[] px = new int[w * h];
+            small.getPixels(px, 0, w, 0, 0, w, h);
+            small.recycle();
+            boxBlur(px, w, h, 3);
+            boxBlur(px, w, h, 3);
+            return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** Separable box blur (horizontal then vertical), clamped at the edges. */
+    private static void boxBlur(int[] px, int w, int h, int r) {
+        int[] tmp = new int[px.length];
+        int span = 2 * r + 1;
+        for (int y = 0; y < h; y++) {
+            int row = y * w;
+            for (int x = 0; x < w; x++) {
+                int a = 0, rr = 0, gg = 0, bb = 0;
+                for (int dx = -r; dx <= r; dx++) {
+                    int sx = Math.max(0, Math.min(w - 1, x + dx));
+                    int c = px[row + sx];
+                    a += (c >>> 24) & 0xFF;
+                    rr += (c >> 16) & 0xFF;
+                    gg += (c >> 8) & 0xFF;
+                    bb += c & 0xFF;
+                }
+                tmp[row + x] = ((a / span) << 24) | ((rr / span) << 16)
+                        | ((gg / span) << 8) | (bb / span);
+            }
+        }
+        for (int x = 0; x < w; x++) {
+            for (int y = 0; y < h; y++) {
+                int a = 0, rr = 0, gg = 0, bb = 0;
+                for (int dy = -r; dy <= r; dy++) {
+                    int sy = Math.max(0, Math.min(h - 1, y + dy));
+                    int c = tmp[sy * w + x];
+                    a += (c >>> 24) & 0xFF;
+                    rr += (c >> 16) & 0xFF;
+                    gg += (c >> 8) & 0xFF;
+                    bb += c & 0xFF;
+                }
+                px[y * w + x] = ((a / span) << 24) | ((rr / span) << 16)
+                        | ((gg / span) << 8) | (bb / span);
+            }
+        }
+    }
+
+    /** Push the blurred wallpaper into every glass surface. */
+    private void applyBackdrop(Bitmap blur) {
+        blurBackdrop = blur;
+        if (dockGlassBg != null) {
+            dockGlassBg.setBackdrop(blur);
+        }
+        if (clockGlassBg != null) {
+            clockGlassBg.setBackdrop(blur);
+        }
+        if (pillsGlassBg != null) {
+            pillsGlassBg.setBackdrop(blur);
+        }
+        for (GlassDrawable g : dockRowGlass) {
+            g.setBackdrop(blur);
+        }
+    }
+
+    private void applyPhotoBitmap(Bitmap bmp, int accent, String caption, Bitmap blur) {
         if (aurora != null) {
             aurora.setBackdropVisible(false); // motes only, over the photo
         }
+        applyBackdrop(blur);
         showingB = !showingB;
         ImageView incoming = showingB ? photoB : photoA;
         ImageView outgoing = showingB ? photoA : photoB;
@@ -3303,7 +3544,7 @@ public class MainActivity extends Activity {
             int r = Color.red(accent) * 35 / 100;
             int g = Color.green(accent) * 35 / 100;
             int b = Color.blue(accent) * 35 / 100;
-            dockScrimGradient.setColors(new int[]{Color.argb(230, r, g, b), Color.argb(0, r, g, b)});
+            dockScrimGradient.setColors(new int[]{Color.argb(140, r, g, b), Color.argb(0, r, g, b)});
         }
         if (aurora != null) {
             int lr = (Color.red(accent) + 255) / 2;
@@ -3655,6 +3896,8 @@ public class MainActivity extends Activity {
                 splashView.setVisibility(View.GONE);
             }
             resetStartup(aurora);
+            resetStartup(clockCapsule);
+            resetStartup(pillsCapsule);
             resetStartup(greetingTv);
             resetStartup(clockTv);
             resetStartup(dateTv);
@@ -3711,6 +3954,8 @@ public class MainActivity extends Activity {
         splashBlocking = false;
         aurora.animate().alpha(1f).setDuration(800)
                 .setInterpolator(new DecelerateInterpolator()).start();
+        startupFade(clockCapsule, 40);
+        startupFade(pillsCapsule, 140);
         startupFade(greetingTv, 60);
         startupFade(clockTv, 140);
         startupFade(dateTv, 220);
@@ -3784,7 +4029,8 @@ public class MainActivity extends Activity {
     private void fadeHud(float alpha) {
         // clockTv too: the launch transition fades it, and without this the
         // clock would come back invisible after returning from an app.
-        View[] views = {hudDockWrap, hudButtons, greetingTv, clockTv, dateTv, hudHint};
+        View[] views = {hudDockWrap, hudButtons, clockCapsule, pillsCapsule,
+                greetingTv, clockTv, dateTv, hudHint};
         for (View v : views) {
             if (v != null) {
                 v.animate().cancel();
@@ -3797,8 +4043,8 @@ public class MainActivity extends Activity {
      *  clock chrome out so only the clock numerals and AuroraView particles
      *  remain. Any key wakes it (resetIdleTimer). */
     private void fadeAmbient(boolean hide) {
-        View[] views = {hudDockWrap, hudButtons, greetingTv, dateTv, statusRow,
-                hudHint, photoCaptionTv, dockChevronIv};
+        View[] views = {hudDockWrap, hudButtons, pillsCapsule, greetingTv, dateTv,
+                statusRow, hudHint, photoCaptionTv, dockChevronIv};
         for (View v : views) {
             if (v != null) {
                 float target = hide ? 0f : 1f;
@@ -3866,6 +4112,7 @@ public class MainActivity extends Activity {
         if (!photoShown) {
             showNextPhoto();
         }
+        ensureOnlineQueue();
         scheduleSlideshow();
         resetIdleTimer();
     }

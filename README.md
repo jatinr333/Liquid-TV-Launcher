@@ -180,10 +180,20 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
 - Family-photo slideshow: photos in `/sdcard/Pictures/Xfire/` crossfade
   every 30 sec / 1 min / 5 min / 1 hour (Settings pill, or **Menu** on the
   remote), with a separate **Auto slideshow** on/off toggle (off keeps the
-  current photo as a still wallpaper). The aurora backdrop itself has six
+  current photo as a still wallpaper). Settings → **Wallpapers** switches
+  the source between **Family photos**, **Online** and **Mixed**
+  (alternating), and **Online theme** picks Nature / Space / City /
+  Abstract / Any. Online wallpapers come from Wallhaven's public SFW API
+  (16:9, ≥1920×1080) with Lorem Picsum as a no-key fallback; three are
+  prefetched at a time into the app cache (12-file cap) so the crossfade
+  never waits on the network. The aurora backdrop itself has eight
   selectable **Wallpaper gradient** styles in Settings: PS5 Deep Blue
   (default), Sunset, Ocean, Northern, Ember, Slate, OLED Midnight and
   Emerald.
+- Glass: the dock (both styles) and the two top capsules are frosted glass —
+  the current wallpaper is downscaled and box-blurred once per photo, then
+  drawn behind a tint, a top sheen and a hairline light edge, so the glass
+  picks up the photo's colours without RenderEffect (Fire OS 8 is API 30).
 - Dock defaults to Netflix/YouTube/Prime Video/Disney+/Spotify/Apple TV when
   installed; hold **OK** (or press **Menu**) on any dock card to open its
   context menu (Pin/Unpin, Move Left/Right, App Info). The dock is two
@@ -191,7 +201,7 @@ no Gradle, no AndroidX, no network permission, ~240 KB APK.
   expands the next row (up to 4 rows / 28 apps; **Up** collapses one row
   at a time; apps beyond the dock stay in the All Apps drawer). Settings →
   **Dock style** switches between this PS5 strip dock and a macOS-style
-  glass dock (centered translucent bars, upright icons with proximity
+  dock (centered bars, upright icons with proximity
   magnification from the baseline and floating tooltip labels; same
   two-row Down/Up behaviour). **Next Photo**,
   **Fire TV**, **Settings** and **Original Settings** are icon-only pills

@@ -1,0 +1,34 @@
+name: Bug report
+description: Something in Liquid TV Launcher isn't working as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for helping make Liquid TV Launcher better! Please include your TV model and Fire OS / Android version."
+  - type: input
+    id: device
+    attributes:
+      label: TV model and OS
+      placeholder: "Xiaomi FX Pro 43 (AFTNE4E43F), Fire OS 8.1.8.5"
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Launcher version
+      placeholder: "v1.9.1"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / screenshots (optional)
+      description: Output of `adb logcat -d | grep -i liquid` or a screenshot
+      render: shell

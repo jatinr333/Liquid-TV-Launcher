@@ -413,6 +413,13 @@ public class MainActivity extends Activity {
         // all sitting inside a frosted glass capsule.
         LinearLayout clockCol = new LinearLayout(this);
         clockCol.setOrientation(LinearLayout.VERTICAL);
+        clockCol.setGravity(Gravity.CENTER_HORIZONTAL);
+        // The wrap-content chain collapsed to 2 px on Fire OS when the
+        // clock was first measured before updateClock() ran, which made the
+        // numerals invisible. A fixed capsule width + full-width children
+        // keeps the clock reliable across cold starts.
+        clockCol.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         greetingTv = makeText(14, Color.argb(178, 255, 255, 255), false);
         greetingTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         clockTv = makeText(46, Color.WHITE, false);
@@ -432,6 +439,12 @@ public class MainActivity extends Activity {
         prepareStartup(greetingTv, 0, -dp(14));
         prepareStartup(clockTv, 0, -dp(14));
         prepareStartup(dateTv, 0, -dp(14));
+        clockTv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        clockTv.setGravity(Gravity.CENTER_HORIZONTAL);
+        dateTv.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        dateTv.setGravity(Gravity.CENTER_HORIZONTAL);
         clockCol.addView(greetingTv);
         // Greeting title removed: clock numerals sit at the top directly.
         greetingTv.setVisibility(View.GONE);
@@ -442,7 +455,7 @@ public class MainActivity extends Activity {
         // updateClock(); hidden icons take no space when off.
         statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
-        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusRow.setGravity(Gravity.CENTER_HORIZONTAL);
         statusWifiIv = makeStatusIcon(R.drawable.ic_wifi);
         statusBtIv = makeStatusIcon(R.drawable.ic_bluetooth);
         statusDnsIv = makeStatusIcon(R.drawable.ic_lock);
@@ -451,8 +464,7 @@ public class MainActivity extends Activity {
         statusRow.addView(statusDnsIv);
         LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        statusLp.topMargin = dp(6);
-        statusLp.leftMargin = dp(1);
+        statusLp.topMargin = dp(7);
         clockCol.addView(statusRow, statusLp);
         prepareStartup(statusRow, 0, -dp(14));
 
@@ -461,12 +473,12 @@ public class MainActivity extends Activity {
         clockCapsule.setGravity(Gravity.CENTER_VERTICAL);
         clockGlassBg = new GlassDrawable(dp(26), 0x30FFFFFF, 0x70000000);
         clockCapsule.setBackground(clockGlassBg);
-        clockCapsule.setPadding(dp(26), dp(14), dp(36), dp(15));
+        clockCapsule.setPadding(dp(22), dp(14), dp(22), dp(15));
         clockCapsule.addView(clockCol);
         this.clockCapsule = clockCapsule;
         prepareStartup(clockCapsule, 0, -dp(14));
         LinearLayout.LayoutParams clockParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                dp(192), ViewGroup.LayoutParams.WRAP_CONTENT);
         topBar.addView(clockCapsule, clockParams);
         // Spacer pushes the pill capsule to the right edge.
         topBar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
@@ -475,15 +487,6 @@ public class MainActivity extends Activity {
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.RIGHT);
         hudButtons = buttons;
-        buttons.addView(makePill("Next Photo", R.drawable.ic_next, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (aurora != null) {
-                    aurora.boostVelocity();
-                }
-                showNextPhoto();
-                scheduleSlideshow();
-            }
-        }));
         buttons.addView(makePill("Fire TV", R.drawable.ic_tv, new View.OnClickListener() {
             @Override public void onClick(View v) { openFireTv(); }
         }));
@@ -510,7 +513,7 @@ public class MainActivity extends Activity {
         pillsCapsule.setGravity(Gravity.CENTER_VERTICAL);
         pillsGlassBg = new GlassDrawable(dp(26), 0x30FFFFFF, 0x70000000);
         pillsCapsule.setBackground(pillsGlassBg);
-        pillsCapsule.setPadding(dp(10), dp(8), dp(10), dp(8));
+        pillsCapsule.setPadding(dp(7), dp(5), dp(7), dp(5));
         pillsCapsule.addView(buttons);
         this.pillsCapsule = pillsCapsule;
         prepareStartup(pillsCapsule, dp(20), 0);
@@ -525,9 +528,9 @@ public class MainActivity extends Activity {
         // sheen, hairline edge) with the cards sitting on top of it.
         FrameLayout dockWrap = new FrameLayout(this);
         FrameLayout.LayoutParams dockParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(128));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(122));
         dockParams.gravity = Gravity.BOTTOM;
-        dockParams.setMargins(0, 0, 0, 0);
+        dockParams.setMargins(0, 0, 0, dp(10));
         dockScrimGradient = new GradientDrawable(
                 GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0x8C000000, 0x00000000});
@@ -537,11 +540,11 @@ public class MainActivity extends Activity {
         root.addView(dockWrap, dockParams);
 
         View dockGlassBar = new View(this);
-        dockGlassBg = new GlassDrawable(dp(30), 0x14FFFFFF, 0xCC05070C);
+        dockGlassBg = new GlassDrawable(dp(30), 0x18FFFFFF, 0x4D050812);
         dockGlassBar.setBackground(dockGlassBg);
         FrameLayout.LayoutParams dockGlassLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        dockGlassLp.setMargins(dp(18), dp(6), dp(18), dp(10));
+        dockGlassLp.setMargins(dp(36), dp(6), dp(36), dp(10));
         dockWrap.addView(dockGlassBar, dockGlassLp);
         this.dockGlassBar = dockGlassBar;
 
@@ -575,13 +578,16 @@ public class MainActivity extends Activity {
         // row 2 = the rest, expanded with D-pad Down).
         dockRow.setOrientation(LinearLayout.VERTICAL);
         // Cards sit on the bottom padding: dock is flush to the screen edge.
-        dockRow.setGravity(Gravity.BOTTOM);
-        dockRow.setPadding(dp(56), 0, dp(56), dp(8));
+        dockRow.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        dockRow.setPadding(0, 0, 0, dp(9));
         dockRow.setClipChildren(false);
         dockRow.setClipToPadding(false);
         dockScroll.addView(dockRow, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        dockWrap.addView(dockScroll);
+        FrameLayout.LayoutParams dockScrollLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        dockScrollLp.setMargins(dp(40), 0, dp(40), dp(10));
+        dockWrap.addView(dockScroll, dockScrollLp);
 
         // Subtle expand hint at the dock's top edge: chevron-down when row 2
         // is collapsed ("more apps below"), rotating to chevron-up expanded.
@@ -662,9 +668,9 @@ public class MainActivity extends Activity {
         tv.setTextSize(15);
         tv.setTextColor(Color.WHITE);
         tv.setGravity(Gravity.CENTER);
-        tv.setPadding(dp(10), dp(7), dp(10), dp(7));
-        tv.setMinWidth(dp(52));
-        tv.setMinHeight(dp(46));
+        tv.setPadding(dp(6), dp(4), dp(6), dp(4));
+        tv.setMinWidth(dp(38));
+        tv.setMinHeight(dp(34));
         boolean iconShown = false;
         try {
             android.graphics.drawable.Drawable icon = getResources().getDrawable(iconRes, null);
@@ -674,7 +680,7 @@ public class MainActivity extends Activity {
                 // intrinsic size, so the glyph (which itself only spans
                 // ~3..21 of the 24dp viewport) does not sit small in
                 // a field of padding.
-                int iconSize = dp(32);
+                int iconSize = dp(20);
                 icon.setBounds(0, 0, iconSize, iconSize);
                 tv.setCompoundDrawables(icon, null, null, null);
                 iconShown = true;
@@ -688,7 +694,7 @@ public class MainActivity extends Activity {
         tv.setBackground(pillSelector());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(dp(5), 0, dp(5), 0);
+        lp.setMargins(dp(4), 0, dp(4), 0);
         tv.setLayoutParams(lp);
         tv.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -1147,9 +1153,9 @@ public class MainActivity extends Activity {
             dockRow.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             dockRow.setPadding(0, 0, 0, dp(14));
         } else {
-            dockScroll.setFillViewport(false);
-            dockRow.setGravity(Gravity.BOTTOM);
-            dockRow.setPadding(dp(56), 0, dp(56), dp(8));
+            dockScroll.setFillViewport(true);
+            dockRow.setGravity(Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            dockRow.setPadding(0, 0, 0, dp(9));
         }
         for (int r = 0; r < dockTotalRows; r++) {
             LinearLayout rowView = makeDockRow();
@@ -1165,7 +1171,7 @@ public class MainActivity extends Activity {
             dockRow.addView(rowView, rowLp);
             dockRows.add(rowView);
             if (mac) {
-                GlassDrawable rowGlass = new GlassDrawable(dp(24), 0x2EFFFFFF, 0x66000000);
+                GlassDrawable rowGlass = new GlassDrawable(dp(24), 0x2EFFFFFF, 0x4D000000);
                 rowGlass.setBackdrop(blurBackdrop);
                 dockRowGlass.add(rowGlass);
                 rowView.setBackground(rowGlass);
@@ -1188,8 +1194,8 @@ public class MainActivity extends Activity {
             FrameLayout card = new FrameLayout(this);
             // PS5: wide 112x63 banner cards. macOS: upright 64x64 icons.
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    mac ? dp(64) : dp(112), mac ? dp(64) : dp(63));
-            lp.setMargins(mac ? dp(5) : dp(7), 0, mac ? dp(5) : dp(7), 0);
+                    mac ? dp(64) : dp(108), mac ? dp(64) : dp(61));
+            lp.setMargins(mac ? dp(5) : dp(6), 0, mac ? dp(5) : dp(6), 0);
             card.setLayoutParams(lp);
             if (mac) {
                 card.setClipChildren(false); // tooltip label floats above
@@ -3307,9 +3313,9 @@ public class MainActivity extends Activity {
         musicCard.setClipChildren(false);
         musicCard.setPadding(dp(14), dp(12), dp(18), dp(12));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                dp(380), ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.gravity = Gravity.TOP | Gravity.LEFT;
-        lp.setMargins(dp(44), dp(178), 0, 0);
+                dp(366), ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.gravity = Gravity.TOP | Gravity.RIGHT;
+        lp.setMargins(0, dp(150), dp(44), 0);
         root.addView(musicCard, lp);
 
         LinearLayout row = new LinearLayout(this);

@@ -237,10 +237,16 @@ public class MainActivity extends Activity {
 
     // Home-screen music player (Spotify controls + in-app preview search).
     private FrameLayout musicCard;
+    /** Top bar row: clock | Spotify pill | corner toggles. */
+    private LinearLayout topBarRow;
     private GlassDrawable musicGlassBg;
     private ImageView musicArtIv;
     private TextView musicTitleTv;
     private TextView musicArtistTv;
+    private ImageView musicPlayIv;
+    /** 0 = small pill, 1 = expanded detail card; animated on focus. */
+    private float musicExpandT;
+    private ValueAnimator musicExpandAnim;
     private TextView musicHintTv;
     private FrameLayout musicPanel;
     private LinearLayout musicResultsCol;
@@ -398,6 +404,7 @@ public class MainActivity extends Activity {
 
         // Top bar: glass capsules left (clock) and right (quick pills).
         LinearLayout topBar = new LinearLayout(this);
+        topBarRow = topBar;
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.TOP);
         FrameLayout.LayoutParams topParams = new FrameLayout.LayoutParams(
@@ -507,7 +514,8 @@ public class MainActivity extends Activity {
         pillFocusLabel = makeText(13, Color.WHITE, true);
         pillFocusLabel.setGravity(Gravity.END);
         pillFocusLabel.setAlpha(0f);
-        pillFocusLabel.setPadding(0, 0, dp(8), dp(5));
+        pillFocusLabel.setPadding(dp(8), dp(3), dp(8), dp(3));
+        pillFocusLabel.setShadowLayer(dp(6), 0, dp(2), 0xCC000000);
         LinearLayout pillsCapsule = new LinearLayout(this);
         pillsCapsule.setOrientation(LinearLayout.HORIZONTAL);
         pillsCapsule.setGravity(Gravity.CENTER_VERTICAL);
@@ -517,11 +525,26 @@ public class MainActivity extends Activity {
         pillsCapsule.addView(buttons);
         this.pillsCapsule = pillsCapsule;
         prepareStartup(pillsCapsule, dp(20), 0);
-        LinearLayout buttonsWrap = new LinearLayout(this);
-        buttonsWrap.setOrientation(LinearLayout.VERTICAL);
-        buttonsWrap.setGravity(Gravity.END);
-        buttonsWrap.addView(pillFocusLabel);
-        buttonsWrap.addView(pillsCapsule);
+        // Overlay the focus caption UNDER the capsule instead of stacking
+        // it above: that empty label row pushed the pill capsule ~24dp
+        // lower than the clock block, so the corner icons never lined up
+        // with the clock's top edge.
+        FrameLayout buttonsWrap = new FrameLayout(this);
+        buttonsWrap.setClipChildren(false);
+        FrameLayout.LayoutParams capsuleLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        capsuleLp.gravity = Gravity.END | Gravity.TOP;
+        buttonsWrap.addView(pillsCapsule, capsuleLp);
+        FrameLayout.LayoutParams labelLp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        labelLp.gravity = Gravity.END | Gravity.TOP;
+        buttonsWrap.addView(pillFocusLabel, labelLp);
+        pillsCapsule.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+            @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                 int ol, int ot, int or, int ob) {
+                pillFocusLabel.setTranslationY(pillsCapsule.getHeight() + dp(4));
+            }
+        });
         topBar.addView(buttonsWrap);
 
         // Bottom dock: floating frosted-glass shelf (blurred wallpaper, tint,
@@ -1083,6 +1106,16 @@ public class MainActivity extends Activity {
         return g;
     }
 
+    /** Uniform rounded glass tile behind each dock icon. */
+    private GradientDrawable dockTileBackground() {
+        GradientDrawable g = new GradientDrawable();
+        g.setShape(GradientDrawable.RECTANGLE);
+        g.setCornerRadius(dp(14));
+        g.setColor(Color.argb(28, 8, 12, 20));
+        g.setStroke(dp(1), Color.argb(46, 255, 255, 255));
+        return g;
+    }
+
     /** Subtle rounded tile border behind each mac-dock icon. */
     private GradientDrawable macIconTileBackground() {
         GradientDrawable g = new GradientDrawable();
@@ -1194,17 +1227,15 @@ public class MainActivity extends Activity {
             FrameLayout card = new FrameLayout(this);
             // PS5: wide 112x63 banner cards. macOS: upright 64x64 icons.
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    mac ? dp(64) : dp(108), mac ? dp(64) : dp(61));
+                    mac ? dp(64) : dp(108), mac ? dp(64) : dp(78));
             lp.setMargins(mac ? dp(5) : dp(6), 0, mac ? dp(5) : dp(6), 0);
             card.setLayoutParams(lp);
             if (mac) {
                 card.setClipChildren(false); // tooltip label floats above
             }
-            // PS5: no card background (borderless full-size icon only).
-            // macOS: subtle rounded tile border behind each icon.
-            if (mac) {
-                card.setBackground(macIconTileBackground());
-            }
+            // Both styles sit on the same subtle rounded tile so every
+            // icon is framed identically along the row.
+            card.setBackground(dockTileBackground());
             card.setElevation(dp(2));
             try {
                 card.setOutlineSpotShadowColor(Color.parseColor("#66B3FF"));
@@ -1215,32 +1246,25 @@ public class MainActivity extends Activity {
 
             ensureArt(item);
             ImageView art = new ImageView(this);
+            // Always use the square launcher glyph, fitted whole: banners
+            // crop differently per app (and are often low-res), which made
+            // the row look ragged. Square glyphs at one size line up.
+            art.setScaleType(ImageView.ScaleType.FIT_CENTER);
             if (mac) {
-                // macOS dock icons are the apps' square glyphs, not their
-                // wide banners: use the square launcher icon (whole icon
-                // fitted inside the tile, never cropped).
-                art.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                art.setPadding(dp(3), dp(3), dp(3), dp(3));
             } else {
-                // PS5 cards fill edge-to-edge (crop), except drawables
-                // without intrinsic size (crop matrix collapses them).
-                art.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                if (item.art != null && (item.art.getIntrinsicWidth() <= 0
-                        || item.art.getIntrinsicHeight() <= 0)) {
-                    art.setScaleType(ImageView.ScaleType.FIT_CENTER);
-                }
+                // Thin side margins and a short caption strip: the glyph
+                // fills the tile instead of floating small in the middle.
+                art.setPadding(dp(9), dp(4), dp(9), dp(22));
             }
-            int artPad = mac ? dp(3) : dp(4);
-            art.setPadding(artPad, artPad, artPad, artPad);
             Drawable dockArt = item.art;
-            if (mac) {
-                try {
-                    Drawable squareIcon = getPackageManager()
-                            .getApplicationIcon(item.pkg);
-                    if (squareIcon != null) {
-                        dockArt = squareIcon;
-                    }
-                } catch (Exception ignored) {
+            try {
+                Drawable squareIcon = getPackageManager()
+                        .getApplicationIcon(item.pkg);
+                if (squareIcon != null) {
+                    dockArt = squareIcon;
                 }
+            } catch (Exception ignored) {
             }
             if (dockArt != null) {
                 art.setImageDrawable(dockArt);
@@ -1248,7 +1272,7 @@ public class MainActivity extends Activity {
             card.addView(art, new FrameLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-            final TextView label = makeText(mac ? 11 : 10, Color.WHITE, true);
+            final TextView label = makeText(mac ? 11 : 9, Color.WHITE, true);
             label.setText(item.label);
             label.setGravity(Gravity.CENTER_HORIZONTAL);
             label.setMaxLines(1);
@@ -1350,8 +1374,10 @@ public class MainActivity extends Activity {
                                 other.setPivotX(other.getWidth() / 2f);
                                 other.setPivotY(other.getHeight());
                             } else {
-                                s = dist == 1 ? 0.96f : 1f;
-                                otherAlpha = 0.82f;
+                                // PS5 strip: no scale drift, so every card
+                                // stays on the same baseline and size.
+                                s = 1f;
+                                otherAlpha = dist <= 2 ? 0.94f : 0.88f;
                             }
                             other.animate().scaleX(s).scaleY(s)
                                     .translationX(shiftX)
@@ -1376,12 +1402,12 @@ public class MainActivity extends Activity {
                         v.setPivotY(v.getHeight());
                     }
                     v.setLayerType(View.LAYER_TYPE_HARDWARE, null);
-                    float focusedScale = macDock ? 1.5f : 1.15f;
+                    float focusedScale = macDock ? 1.5f : 1f;
                     v.animate().scaleX(hasFocus ? focusedScale : 1f)
                             .scaleY(hasFocus ? focusedScale : 1f)
                             .translationX(0f)
-                            .translationY(hasFocus && !macDock ? -dp(7) : 0f)
-                            .alpha(hasFocus ? 1f : (macDock ? 0.92f : 0.82f))
+                            .translationY(0f)
+                            .alpha(hasFocus ? 1f : (macDock ? 0.92f : 0.94f))
                             .setDuration(animMs(240))
                             .setInterpolator(new OvershootInterpolator(1.4f))
                             .setListener(new AnimatorListenerAdapter() {
@@ -3311,12 +3337,20 @@ public class MainActivity extends Activity {
         musicCard.setBackground(musicGlassBg);
         musicCard.setFocusable(true);
         musicCard.setClipChildren(false);
-        musicCard.setPadding(dp(14), dp(12), dp(18), dp(12));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                dp(366), ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.gravity = Gravity.TOP | Gravity.RIGHT;
-        lp.setMargins(0, dp(150), dp(44), 0);
-        root.addView(musicCard, lp);
+        musicCard.setPadding(dp(12), 0, dp(14), 0);
+        // A horizontal pill that lives in the top bar, just left of the
+        // corner toggles. Focus widens it in place to reveal the artist.
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                dp(MUSIC_PILL_W_DP), dp(MUSIC_PILL_H_DP));
+        lp.rightMargin = dp(10);
+        // TOP gravity so alignMusicPill()'s topMargin is honoured (the
+        // row's CENTER_VERTICAL would centre against the tall clock).
+        if (topBarRow != null) {
+            // Between the clock spacer (1) and the toggles (2).
+            topBarRow.addView(musicCard, 2, lp);
+        } else {
+            root.addView(musicCard, lp);
+        }
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
@@ -3330,7 +3364,7 @@ public class MainActivity extends Activity {
         artBg.setColor(0x22FFFFFF);
         artBg.setCornerRadius(dp(16));
         musicArtIv.setBackground(artBg);
-        row.addView(musicArtIv, new LinearLayout.LayoutParams(dp(62), dp(62)));
+        row.addView(musicArtIv, new LinearLayout.LayoutParams(dp(28), dp(28)));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -3339,12 +3373,7 @@ public class MainActivity extends Activity {
         colLp.leftMargin = dp(12);
         row.addView(col, colLp);
 
-        TextView tag = makeText(9, Color.parseColor("#8FD3FF"), true);
-        tag.setText("SPOTIFY");
-        tag.setLetterSpacing(0.18f);
-        col.addView(tag);
-
-        musicTitleTv = makeText(15, Color.WHITE, true);
+        musicTitleTv = makeText(14, Color.WHITE, true);
         musicTitleTv.setMaxLines(1);
         musicTitleTv.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(musicTitleTv);
@@ -3354,11 +3383,19 @@ public class MainActivity extends Activity {
         musicArtistTv.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(musicArtistTv);
 
+        // Kept for the shared text setter; the pill has no room for a
+        // third line, so it is never shown.
         musicHintTv = makeText(10, Color.parseColor("#8FA9C9"), false);
-        LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hintLp.topMargin = dp(2);
-        col.addView(musicHintTv, hintLp);
+        musicHintTv.setVisibility(View.GONE);
+        col.addView(musicHintTv);
+
+        // Transport affordance: pressing OK toggles play/pause.
+        musicPlayIv = new ImageView(this);
+        musicPlayIv.setImageResource(R.drawable.ic_play);
+        musicPlayIv.setAlpha(0.92f);
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        playLp.leftMargin = dp(8);
+        row.addView(musicPlayIv, playLp);
 
         musicCard.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -3393,12 +3430,116 @@ public class MainActivity extends Activity {
                 if (hasFocus) {
                     playTick();
                 }
-                v.animate().scaleX(hasFocus ? 1.03f : 1f)
-                        .scaleY(hasFocus ? 1.03f : 1f).setDuration(animMs(160))
-                        .setInterpolator(new DecelerateInterpolator()).start();
+                setMusicExpanded(hasFocus);
             }
         });
+        applyMusicExpand(0f);
         updateMusicWidget();
+        musicCard.post(new Runnable() {
+            @Override public void run() { alignMusicPill(); }
+        });
+        if (pillsCapsule != null) {
+            pillsCapsule.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int l, int t, int r, int b,
+                                                     int ol, int ot, int or, int ob) {
+                    alignMusicPill();
+                }
+            });
+        }
+    }
+
+    /** Centre the pill against the corner-toggle capsule, whatever the
+     *  font scale or caption label does to that capsule's height. */
+    private void alignMusicPill() {
+        if (musicCard == null || pillsCapsule == null) {
+            return;
+        }
+        View bar = (View) musicCard.getParent();
+        if (bar == null) {
+            return;
+        }
+        int[] capsule = new int[2];
+        int[] parent = new int[2];
+        pillsCapsule.getLocationInWindow(capsule);
+        bar.getLocationInWindow(parent);
+        if (musicCard.getHeight() == 0 || pillsCapsule.getHeight() == 0) {
+            return;
+        }
+        int top = capsule[1] - parent[1]
+                + (pillsCapsule.getHeight() - musicCard.getHeight()) / 2;
+        ViewGroup.LayoutParams glp = musicCard.getLayoutParams();
+        if (glp instanceof LinearLayout.LayoutParams) {
+            LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) glp;
+            int clamped = Math.max(0, top);
+            if (lp.topMargin != clamped) {
+                lp.topMargin = clamped;
+                musicCard.setLayoutParams(lp);
+            }
+        }
+    }
+
+    private static final int MUSIC_PILL_W_DP = 176;
+    private static final int MUSIC_PILL_H_DP = 44;
+    private static final int MUSIC_CARD_W_DP = 356;
+    private static final int MUSIC_ART_PILL_DP = 28;
+    private static final int MUSIC_ART_CARD_DP = 34;
+
+    /** Expand on focus / collapse to the corner pill on blur. */
+    private void setMusicExpanded(boolean expand) {
+        if (musicCard == null || musicArtistTv == null) {
+            return;
+        }
+        float target = expand ? 1f : 0f;
+        if (musicExpandAnim != null) {
+            musicExpandAnim.cancel();
+            musicExpandAnim = null;
+        }
+        if (Math.abs(musicExpandT - target) < 0.001f) {
+            applyMusicExpand(target);
+            return;
+        }
+        if (expand) {
+            musicArtistTv.setVisibility(View.VISIBLE);
+        }
+        ValueAnimator anim = ValueAnimator.ofFloat(musicExpandT, target);
+        anim.setDuration(animMs(200));
+        anim.setInterpolator(new DecelerateInterpolator());
+        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator a) {
+                applyMusicExpand((float) a.getAnimatedValue());
+            }
+        });
+        musicExpandAnim = anim;
+        anim.start();
+    }
+
+    private void applyMusicExpand(float t) {
+        if (musicCard == null || musicArtIv == null) {
+            return;
+        }
+        musicExpandT = t;
+        LinearLayout.LayoutParams lp =
+                (LinearLayout.LayoutParams) musicCard.getLayoutParams();
+        lp.width = dp(MUSIC_PILL_W_DP)
+                + Math.round((dp(MUSIC_CARD_W_DP) - dp(MUSIC_PILL_W_DP)) * t);
+        lp.height = dp(MUSIC_PILL_H_DP);
+        musicCard.setLayoutParams(lp);
+        int art = dp(MUSIC_ART_PILL_DP)
+                + Math.round((dp(MUSIC_ART_CARD_DP) - dp(MUSIC_ART_PILL_DP)) * t);
+        LinearLayout.LayoutParams artLp =
+                (LinearLayout.LayoutParams) musicArtIv.getLayoutParams();
+        artLp.width = art;
+        artLp.height = art;
+        musicArtIv.setLayoutParams(artLp);
+        if (musicArtistTv != null) {
+            musicArtistTv.setAlpha(t);
+            // The artist line takes no space when collapsed, so the pill
+            // is a single compact row rather than a half-empty card.
+            int vis = t > 0.001f ? View.VISIBLE : View.GONE;
+            if (musicArtistTv.getVisibility() != vis) {
+                musicArtistTv.setVisibility(vis);
+            }
+        }
     }
 
     private View buildMusicPanel() {
@@ -3611,6 +3752,7 @@ public class MainActivity extends Activity {
                     musicPlayer != null && !musicPreparing
                             ? (isPreviewPlaying() ? "Preview playing · ◀ ▶ skip" : "Preview paused · OK resume")
                             : "Preview loading…");
+            updateMusicPlayIcon();
             setMusicArtUrl(musicCurrent.artUrl);
             return;
         }
@@ -3621,11 +3763,21 @@ public class MainActivity extends Activity {
             setMusicText(t, a == null ? "" : a,
                     "Spotify · ◀ ▶ skip · OK play/pause · hold OK search");
             setMusicArtBitmap(NowPlayingService.art);
+            updateMusicPlayIcon();
             return;
         }
         setMusicText("Spotify", "No song playing",
                 "Hold OK to search songs · ◀ ▶ skip");
         setMusicArtBitmap(null);
+    }
+
+    private void updateMusicPlayIcon() {
+        if (musicPlayIv == null) {
+            return;
+        }
+        boolean playing = musicCurrent != null && isPreviewPlaying();
+        musicPlayIv.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
+        musicPlayIv.setContentDescription(playing ? "Pause" : "Play");
     }
 
     private boolean isPreviewPlaying() {
